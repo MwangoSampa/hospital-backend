@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1787436132681,
+      "tag": "0000_dapper_wilson_fisk",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1788190839203,
+      "tag": "0001_deep_violations",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1788278750124,
+      "tag": "0002_slimy_ken_ellis",
+      "breakpoints": true
+    }
+  ]
+}

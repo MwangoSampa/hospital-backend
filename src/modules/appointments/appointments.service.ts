@@ -1,0 +1,266 @@
+import { randomUUID } from 'crypto';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
+import { db } from '../../db/client';
+import { appointments, doctorAvailability, doctorProfiles, patientProfiles, users } from '../../db/schema';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
+import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
+import { notifyAppointmentBooked, notifyAppointmentCancelled } from './appointmentNotifications';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import type { BookAppointmentInput, ListAppointmentsQuery, CancelAppointmentInput } from './appointments.schema';
+
+// Statuses that count as "occupying" a time slot - a cancelled or no-show
+// appointment shouldn't block someone else from booking that same slot.
+export const BLOCKING_STATUSES = ['SCHEDULED', 'CONFIRMED', 'COMPLETED'] as const;
+
+const STAFF_WITH_FULL_ACCESS = ['ADMIN', 'RECEPTIONIST'] as const;
+
+function assertCanAccess(
+  appointment: { patientUserId: string; doctorUserId: string },
+  actor: AuthenticatedUser,
+): void {
+  if (STAFF_WITH_FULL_ACCESS.includes(actor.role as (typeof STAFF_WITH_FULL_ACCESS)[number])) return;
+  if (actor.role === 'PATIENT' && actor.id === appointment.patientUserId) return;
+  if (actor.role === 'DOCTOR' && actor.id === appointment.doctorUserId) return;
+  throw new ForbiddenError('You do not have access to this appointment');
+}
+
+async function getPatientProfile(userId: string) {
+  const [row] = await db
+    .select({ id: patientProfiles.id, userId: patientProfiles.userId })
+    .from(patientProfiles)
+    .where(eq(patientProfiles.userId, userId))
+    .limit(1);
+  if (!row) throw new NotFoundError('Patient profile not found');
+  return row;
+}
+
+async function getDoctorProfile(id: string) {
+  const [row] = await db
+    .select({ id: doctorProfiles.id, userId: doctorProfiles.userId })
+    .from(doctorProfiles)
+    .where(eq(doctorProfiles.id, id))
+    .limit(1);
+  if (!row) throw new NotFoundError('Doctor not found');
+  return row;
+}
+
+async function assertWithinAvailability(doctorId: string, scheduledAt: Date): Promise<void> {
+  const dayOfWeek = scheduledAt.getDay();
+  const hh = String(scheduledAt.getHours()).padStart(2, '0');
+  const mm = String(scheduledAt.getMinutes()).padStart(2, '0');
+  const requestedTime = `${hh}:${mm}`;
+
+  const slots = await db
+    .select()
+    .from(doctorAvailability)
+    .where(and(eq(doctorAvailability.doctorId, doctorId), eq(doctorAvailability.dayOfWeek, dayOfWeek)));
+
+  const fits = slots.some((slot) => requestedTime >= slot.startTime && requestedTime < slot.endTime);
+  if (!fits) {
+    throw new BadRequestError("The requested time is outside this doctor's available hours", 'OUTSIDE_AVAILABILITY');
+  }
+}
+
+async function assertSlotIsBookable(
+  doctorId: string,
+  scheduledAt: Date,
+  durationMinutes: number,
+  excludeAppointmentId?: string,
+): Promise<void> {
+  const windowEnd = new Date(scheduledAt.getTime() + durationMinutes * 60_000);
+
+  const candidates = await db
+    .select({
+      id: appointments.id,
+      scheduledAt: appointments.scheduledAt,
+      durationMinutes: appointments.durationMinutes,
+    })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.doctorId, doctorId),
+        inArray(appointments.status, BLOCKING_STATUSES),
+        lt(appointments.scheduledAt, windowEnd),
+      ),
+    );
+
+  const conflicts = candidates.filter((row) => {
+    if (excludeAppointmentId && row.id === excludeAppointmentId) return false;
+    const existingEnd = new Date(row.scheduledAt.getTime() + row.durationMinutes * 60_000);
+    return existingEnd > scheduledAt;
+  });
+
+  if (conflicts.length > 0) {
+    throw new BadRequestError('This time slot is no longer available', 'SLOT_UNAVAILABLE');
+  }
+}
+
+const patientUser = alias(users, 'patient_user');
+const doctorUser = alias(users, 'doctor_user');
+
+export async function getAppointmentRow(id: string) {
+  const [row] = await db
+    .select({
+      id: appointments.id,
+      patientId: appointments.patientId,
+      doctorId: appointments.doctorId,
+      scheduledAt: appointments.scheduledAt,
+      durationMinutes: appointments.durationMinutes,
+      status: appointments.status,
+      reason: appointments.reason,
+      cancelledAt: appointments.cancelledAt,
+      cancelledByRole: appointments.cancelledByRole,
+      createdAt: appointments.createdAt,
+      patientUserId: patientProfiles.userId,
+      patientFirstName: patientUser.firstName,
+      patientLastName: patientUser.lastName,
+      patientEmail: patientUser.email,
+      doctorUserId: doctorProfiles.userId,
+      doctorFirstName: doctorUser.firstName,
+      doctorLastName: doctorUser.lastName,
+      doctorEmail: doctorUser.email,
+    })
+    .from(appointments)
+    .innerJoin(patientProfiles, eq(appointments.patientId, patientProfiles.id))
+    .innerJoin(patientUser, eq(patientProfiles.userId, patientUser.id))
+    .innerJoin(doctorProfiles, eq(appointments.doctorId, doctorProfiles.id))
+    .innerJoin(doctorUser, eq(doctorProfiles.userId, doctorUser.id))
+    .where(eq(appointments.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError('Appointment not found');
+  }
+  return row;
+}
+
+export async function bookAppointment(actor: AuthenticatedUser, input: BookAppointmentInput) {
+  if (actor.role !== 'PATIENT') {
+    throw new ForbiddenError('Only patients can book their own appointments');
+  }
+
+  const patient = await getPatientProfile(actor.id);
+  const doctor = await getDoctorProfile(input.doctorId);
+
+  const scheduledAt = new Date(input.scheduledAt);
+  if (scheduledAt.getTime() <= Date.now()) {
+    throw new BadRequestError('Appointments must be booked for a future time', 'PAST_DATE');
+  }
+
+  await assertWithinAvailability(doctor.id, scheduledAt);
+  await assertSlotIsBookable(doctor.id, scheduledAt, input.durationMinutes);
+
+  const appointmentId = randomUUID();
+  await db.insert(appointments).values({
+    id: appointmentId,
+    patientId: patient.id,
+    doctorId: doctor.id,
+    scheduledAt,
+    durationMinutes: input.durationMinutes,
+    status: 'SCHEDULED',
+    reason: input.reason,
+  });
+
+  const appointment = await getAppointmentRow(appointmentId);
+  await notifyAppointmentBooked(appointment);
+  return appointment;
+}
+
+export async function getAppointment(id: string, actor: AuthenticatedUser) {
+  const appointment = await getAppointmentRow(id);
+  assertCanAccess(appointment, actor);
+  return appointment;
+}
+
+export async function listAppointments(
+  actor: AuthenticatedUser,
+  pagination: PaginationQuery,
+  filters: Pick<ListAppointmentsQuery, 'status' | 'doctorId' | 'patientId' | 'from' | 'to'>,
+) {
+  const conditions = [];
+
+  if (actor.role === 'PATIENT') {
+    const patient = await getPatientProfile(actor.id);
+    conditions.push(eq(appointments.patientId, patient.id));
+  } else if (actor.role === 'DOCTOR') {
+    const [doctorRow] = await db
+      .select({ id: doctorProfiles.id })
+      .from(doctorProfiles)
+      .where(eq(doctorProfiles.userId, actor.id))
+      .limit(1);
+    if (!doctorRow) throw new NotFoundError('Doctor profile not found');
+    conditions.push(eq(appointments.doctorId, doctorRow.id));
+  } else {
+    if (filters.doctorId) conditions.push(eq(appointments.doctorId, filters.doctorId));
+    if (filters.patientId) conditions.push(eq(appointments.patientId, filters.patientId));
+  }
+
+  if (filters.status) conditions.push(eq(appointments.status, filters.status));
+  if (filters.from) conditions.push(gte(appointments.scheduledAt, new Date(filters.from)));
+  if (filters.to) conditions.push(lt(appointments.scheduledAt, new Date(filters.to)));
+
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const [rows, [{ count }]] = await Promise.all([
+    db
+      .select()
+      .from(appointments)
+      .where(whereClause)
+      .orderBy(appointments.scheduledAt)
+      .limit(pagination.limit)
+      .offset(toOffset(pagination)),
+    db.select({ count: sql<number>`count(*)` }).from(appointments).where(whereClause),
+  ]);
+
+  return { data: rows, meta: buildMeta(pagination, count) };
+}
+
+export async function cancelAppointment(id: string, actor: AuthenticatedUser, input: CancelAppointmentInput) {
+  const appointment = await getAppointmentRow(id);
+  assertCanAccess(appointment, actor);
+
+  if (appointment.status === 'CANCELLED' || appointment.status === 'COMPLETED') {
+    throw new BadRequestError(
+      `Cannot cancel an appointment that is already ${appointment.status.toLowerCase()}`,
+      'INVALID_STATUS',
+    );
+  }
+
+  await db
+    .update(appointments)
+    .set({ status: 'CANCELLED', cancelledAt: new Date(), cancelledByRole: actor.role })
+    .where(eq(appointments.id, id));
+
+  const updated = await getAppointmentRow(id);
+  await notifyAppointmentCancelled(updated, actor.role, input.reason);
+  return updated;
+}
+
+export async function confirmAppointment(id: string, actor: AuthenticatedUser) {
+  const appointment = await getAppointmentRow(id);
+  assertCanAccess(appointment, actor);
+
+  if (appointment.status !== 'SCHEDULED') {
+    throw new BadRequestError('Only a scheduled appointment can be confirmed', 'INVALID_STATUS');
+  }
+
+  await db.update(appointments).set({ status: 'CONFIRMED' }).where(eq(appointments.id, id));
+  return getAppointmentRow(id);
+}
+
+export async function completeAppointment(id: string, actor: AuthenticatedUser) {
+  if (actor.role !== 'DOCTOR' && actor.role !== 'ADMIN') {
+    throw new ForbiddenError('Only the treating doctor or an admin can mark an appointment complete');
+  }
+
+  const appointment = await getAppointmentRow(id);
+  assertCanAccess(appointment, actor);
+
+  if (appointment.status !== 'SCHEDULED' && appointment.status !== 'CONFIRMED') {
+    throw new BadRequestError('Only a scheduled or confirmed appointment can be marked complete', 'INVALID_STATUS');
+  }
+
+  await db.update(appointments).set({ status: 'COMPLETED' }).where(eq(appointments.id, id));
+  return getAppointmentRow(id);
+}

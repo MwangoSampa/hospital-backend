@@ -1,0 +1,113 @@
+import { and, eq, like, or, sql } from 'drizzle-orm';
+import { db } from '../../db/client';
+import { patientProfiles, users } from '../../db/schema';
+import { NotFoundError, ForbiddenError } from '../../utils/AppError';
+import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import type { ListPatientsQuery, UpdatePatientInput } from './patients.schema';
+
+const STAFF_WHO_VIEW_PATIENTS = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'] as const;
+
+function assertStaffCanViewPatients(actor: AuthenticatedUser): void {
+  if (!STAFF_WHO_VIEW_PATIENTS.includes(actor.role as (typeof STAFF_WHO_VIEW_PATIENTS)[number])) {
+    throw new ForbiddenError('You do not have permission to view patient records');
+  }
+}
+
+function assertCanAccessPatient(patientOwnUserId: string, actor: AuthenticatedUser): void {
+  if (actor.role === 'PATIENT' && actor.id === patientOwnUserId) return;
+  if (STAFF_WHO_VIEW_PATIENTS.includes(actor.role as (typeof STAFF_WHO_VIEW_PATIENTS)[number])) return;
+  throw new ForbiddenError('You do not have access to this patient record');
+}
+
+async function getProfileRow(id: string) {
+  const [row] = await db
+    .select({
+      id: patientProfiles.id,
+      userId: patientProfiles.userId,
+      dateOfBirth: patientProfiles.dateOfBirth,
+      gender: patientProfiles.gender,
+      address: patientProfiles.address,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      email: users.email,
+      phone: users.phone,
+    })
+    .from(patientProfiles)
+    .innerJoin(users, eq(patientProfiles.userId, users.id))
+    .where(eq(patientProfiles.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError('Patient not found');
+  }
+  return row;
+}
+
+export async function listPatients(
+  actor: AuthenticatedUser,
+  pagination: PaginationQuery,
+  filters: Pick<ListPatientsQuery, 'search'>,
+) {
+  assertStaffCanViewPatients(actor);
+
+  const conditions = [];
+  if (filters.search) {
+    const term = `%${filters.search}%`;
+    conditions.push(or(like(users.firstName, term), like(users.lastName, term), like(users.email, term)));
+  }
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const [rows, [{ count }]] = await Promise.all([
+    db
+      .select({
+        id: patientProfiles.id,
+        userId: patientProfiles.userId,
+        dateOfBirth: patientProfiles.dateOfBirth,
+        gender: patientProfiles.gender,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        email: users.email,
+        phone: users.phone,
+      })
+      .from(patientProfiles)
+      .innerJoin(users, eq(patientProfiles.userId, users.id))
+      .where(whereClause)
+      .limit(pagination.limit)
+      .offset(toOffset(pagination)),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(patientProfiles)
+      .innerJoin(users, eq(patientProfiles.userId, users.id))
+      .where(whereClause),
+  ]);
+
+  return { data: rows, meta: buildMeta(pagination, count) };
+}
+
+export async function getPatientById(id: string, actor: AuthenticatedUser) {
+  const patient = await getProfileRow(id);
+  assertCanAccessPatient(patient.userId, actor);
+  return patient;
+}
+
+export async function getMyPatientProfile(actor: AuthenticatedUser) {
+  const [row] = await db
+    .select({ id: patientProfiles.id })
+    .from(patientProfiles)
+    .where(eq(patientProfiles.userId, actor.id))
+    .limit(1);
+  if (!row) {
+    throw new NotFoundError('Patient profile not found');
+  }
+  return getProfileRow(row.id);
+}
+
+export async function updatePatient(id: string, actor: AuthenticatedUser, input: UpdatePatientInput) {
+  const existing = await getProfileRow(id);
+  assertCanAccessPatient(existing.userId, actor);
+
+  await db.update(patientProfiles).set(input).where(eq(patientProfiles.id, id));
+
+  return getProfileRow(id);
+}

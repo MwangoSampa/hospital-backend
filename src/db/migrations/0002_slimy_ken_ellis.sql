@@ -1,0 +1,1 @@
+ALTER TABLE `notification_deliveries` MODIFY COLUMN `channel` enum('IN_APP','EMAIL','SMS') NOT NULL;
