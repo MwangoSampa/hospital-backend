@@ -22,6 +22,20 @@
       "when": 1788278750124,
       "tag": "0002_slimy_ken_ellis",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1789906318457,
+      "tag": "0003_overconfident_bruce_banner",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1789906483518,
+      "tag": "0004_overjoyed_jane_foster",
+      "breakpoints": true
     }
   ]
 }

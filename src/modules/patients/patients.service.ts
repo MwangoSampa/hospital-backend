@@ -3,6 +3,8 @@ import { db } from '../../db/client';
 import { patientProfiles, users } from '../../db/schema';
 import { NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
+import { recordAuditLog } from '../auditLogs/auditLogs.service';
+import { decryptField, decryptOptionalField, encryptField, encryptOptionalField } from '../../lib/encryption';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { ListPatientsQuery, UpdatePatientInput } from './patients.schema';
 
@@ -41,7 +43,11 @@ async function getProfileRow(id: string) {
   if (!row) {
     throw new NotFoundError('Patient not found');
   }
-  return row;
+  return {
+    ...row,
+    dateOfBirth: decryptField(row.dateOfBirth),
+    address: decryptOptionalField(row.address),
+  };
 }
 
 export async function listPatients(
@@ -82,12 +88,23 @@ export async function listPatients(
       .where(whereClause),
   ]);
 
-  return { data: rows, meta: buildMeta(pagination, count) };
+  const data = rows.map((row) => ({ ...row, dateOfBirth: decryptField(row.dateOfBirth) }));
+
+  return { data, meta: buildMeta(pagination, count) };
 }
 
-export async function getPatientById(id: string, actor: AuthenticatedUser) {
+export async function getPatientById(id: string, actor: AuthenticatedUser, ipAddress?: string) {
   const patient = await getProfileRow(id);
   assertCanAccessPatient(patient.userId, actor);
+
+  await recordAuditLog({
+    actor,
+    action: 'READ',
+    entityType: 'PATIENT',
+    entityId: id,
+    ipAddress,
+  });
+
   return patient;
 }
 
@@ -103,11 +120,33 @@ export async function getMyPatientProfile(actor: AuthenticatedUser) {
   return getProfileRow(row.id);
 }
 
-export async function updatePatient(id: string, actor: AuthenticatedUser, input: UpdatePatientInput) {
+export async function updatePatient(
+  id: string,
+  actor: AuthenticatedUser,
+  input: UpdatePatientInput,
+  ipAddress?: string,
+) {
   const existing = await getProfileRow(id);
   assertCanAccessPatient(existing.userId, actor);
 
-  await db.update(patientProfiles).set(input).where(eq(patientProfiles.id, id));
+  const updateValues: typeof input = { ...input };
+  if (updateValues.dateOfBirth) {
+    updateValues.dateOfBirth = encryptField(updateValues.dateOfBirth);
+  }
+  if (updateValues.address) {
+    updateValues.address = encryptOptionalField(updateValues.address) ?? undefined;
+  }
+
+  await db.update(patientProfiles).set(updateValues).where(eq(patientProfiles.id, id));
+
+  await recordAuditLog({
+    actor,
+    action: 'UPDATE',
+    entityType: 'PATIENT',
+    entityId: id,
+    ipAddress,
+    metadata: { changedFields: Object.keys(input) },
+  });
 
   return getProfileRow(id);
 }

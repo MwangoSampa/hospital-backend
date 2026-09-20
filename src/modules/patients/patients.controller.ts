@@ -14,7 +14,7 @@ export const listPatients = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const getPatient = asyncHandler(async (req: Request, res: Response) => {
-  const patient = await patientsService.getPatientById(idParam(req), req.user!);
+  const patient = await patientsService.getPatientById(idParam(req), req.user!, req.ip);
   res.status(200).json({ data: patient });
 });
 
@@ -24,6 +24,6 @@ export const getMyProfile = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const updatePatient = asyncHandler(async (req: Request, res: Response) => {
-  const patient = await patientsService.updatePatient(idParam(req), req.user!, req.body);
+  const patient = await patientsService.updatePatient(idParam(req), req.user!, req.body, req.ip);
   res.status(200).json({ data: patient });
 });

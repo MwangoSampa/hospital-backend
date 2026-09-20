@@ -4,6 +4,7 @@ import { db } from '../../db/client';
 import { users, patientProfiles, doctorProfiles, refreshTokens } from '../../db/schema';
 import { ConflictError, UnauthorizedError, NotFoundError, BadRequestError } from '../../utils/AppError';
 import { hashPassword, comparePassword } from './password.service';
+import { encryptField, encryptOptionalField } from '../../lib/encryption';
 import {
   signAccessToken,
   generateRefreshToken,
@@ -61,9 +62,9 @@ export async function registerPatient(input: RegisterPatientInput): Promise<Sess
     await tx.insert(patientProfiles).values({
       id: randomUUID(),
       userId,
-      dateOfBirth: input.dateOfBirth,
+      dateOfBirth: encryptField(input.dateOfBirth),
       gender: input.gender,
-      address: input.address,
+      address: encryptOptionalField(input.address),
     });
   });
 

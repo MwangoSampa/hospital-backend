@@ -9,6 +9,15 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(1, 'JWT_REFRESH_SECRET is required'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+  // Base64-encoded 32-byte (256-bit) key used to encrypt sensitive patient
+  // fields at rest (see src/lib/encryption.ts). Generate one with:
+  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ENCRYPTION_KEY: z
+    .string()
+    .min(1, 'ENCRYPTION_KEY is required')
+    .refine((value) => Buffer.from(value, 'base64').length === 32, {
+      message: 'ENCRYPTION_KEY must be a base64-encoded 32-byte (256-bit) key',
+    }),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().optional(),
   SMTP_USER: z.string().optional(),

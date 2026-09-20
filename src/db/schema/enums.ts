@@ -53,3 +53,5 @@ export const labOrderStatusValues = [
   'COMPLETED',
   'CANCELLED',
 ] as const;
+
+export const auditActionValues = ['CREATE', 'READ', 'UPDATE', 'DELETE'] as const;

@@ -8,6 +8,7 @@ import { notifications, notificationDeliveries } from './notifications';
 import { invoices, invoiceItems, payments } from './billing';
 import { medications, prescriptions, prescriptionItems } from './pharmacy';
 import { labTests, labOrders, labOrderItems } from './laboratory';
+import { auditLogs } from './auditLogs';
 
 export const usersRelations = relations(users, ({ one, many }) => ({
   patientProfile: one(patientProfiles, {
@@ -20,6 +21,11 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   refreshTokens: many(refreshTokens),
   notifications: many(notifications),
+  auditLogs: many(auditLogs),
+}));
+
+export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
+  actor: one(users, { fields: [auditLogs.actorUserId], references: [users.id] }),
 }));
 
 export const refreshTokensRelations = relations(refreshTokens, ({ one }) => ({
