@@ -26,6 +26,11 @@ const envSchema = z.object({
   CLIENT_URL: z.string().default('http://localhost:3000'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(100),
+  INITIAL_ADMIN_EMAIL: z.string().email().default('admin@hospital.com'),
+  INITIAL_ADMIN_PASSWORD: z.string().min(8).default('Admin123!@#'),
+  INITIAL_ADMIN_FIRST_NAME: z.string().default('System'),
+  INITIAL_ADMIN_LAST_NAME: z.string().default('Admin'),
+  INITIAL_ADMIN_PHONE: z.string().default('+10000000000'),
 });
 
 const parsed = envSchema.safeParse(process.env);

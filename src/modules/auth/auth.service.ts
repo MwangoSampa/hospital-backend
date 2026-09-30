@@ -13,6 +13,7 @@ import {
 } from './token.service';
 import type { AuthenticatedUser, UserRole } from './auth.types';
 import type { RegisterPatientInput, CreateStaffInput, LoginInput, ChangePasswordInput } from './auth.schema';
+import { MODULE_ROLE_MAP } from './auth.schema';
 
 interface SessionResult {
   user: AuthenticatedUser;
@@ -24,8 +25,14 @@ async function findUserByEmail(email: string) {
   return db.query.users.findFirst({ where: eq(users.email, email) });
 }
 
-async function issueSession(user: { id: string; email: string; role: UserRole }): Promise<SessionResult> {
-  const authenticatedUser: AuthenticatedUser = { id: user.id, email: user.email, role: user.role };
+async function issueSession(user: { id: string; email: string; firstName?: string; lastName?: string; role: UserRole }): Promise<SessionResult> {
+  const authenticatedUser: AuthenticatedUser = {
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    role: user.role,
+  };
   const accessToken = signAccessToken(authenticatedUser);
   const refreshToken = generateRefreshToken();
 
@@ -68,7 +75,7 @@ export async function registerPatient(input: RegisterPatientInput): Promise<Sess
     });
   });
 
-  return issueSession({ id: userId, email: input.email, role: 'PATIENT' });
+  return issueSession({ id: userId, email: input.email, firstName: input.firstName, lastName: input.lastName, role: 'PATIENT' });
 }
 
 export async function createStaffAccount(input: CreateStaffInput): Promise<AuthenticatedUser> {
@@ -102,7 +109,7 @@ export async function createStaffAccount(input: CreateStaffInput): Promise<Authe
     }
   });
 
-  return { id: userId, email: input.email, role: input.role };
+  return { id: userId, email: input.email, firstName: input.firstName, lastName: input.lastName, role: input.role };
 }
 
 export async function login(input: LoginInput): Promise<SessionResult> {
@@ -116,7 +123,23 @@ export async function login(input: LoginInput): Promise<SessionResult> {
     throw new UnauthorizedError('Invalid email or password');
   }
 
-  return issueSession({ id: user.id, email: user.email, role: user.role });
+  // If the client specified which portal/module they're logging into,
+  // verify the account's role is allowed for that portal.
+  if (input.module) {
+    const allowedRoles = MODULE_ROLE_MAP[input.module] as readonly string[];
+    if (!allowedRoles.includes(user.role)) {
+      const portalName = input.module.charAt(0) + input.module.slice(1).toLowerCase();
+      throw new UnauthorizedError(
+        `This account (${user.role}) is not authorised to access the ${portalName} portal.`
+      );
+    }
+  }
+
+  if (!user.isActive) {
+    throw new UnauthorizedError('This account has been deactivated. Contact your administrator.');
+  }
+
+  return issueSession({ id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role });
 }
 
 export async function refreshSession(rawRefreshToken: string): Promise<SessionResult> {
@@ -139,7 +162,7 @@ export async function refreshSession(rawRefreshToken: string): Promise<SessionRe
     throw new UnauthorizedError('Account no longer exists');
   }
 
-  return issueSession({ id: user.id, email: user.email, role: user.role });
+  return issueSession({ id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role });
 }
 
 export async function logout(rawRefreshToken: string): Promise<void> {

@@ -7,7 +7,6 @@ import rateLimit from 'express-rate-limit';
 import { env } from './config/env';
 import { requestLogger } from './middleware/requestLogger';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
-
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
 import patientsRoutes from './modules/patients/patients.routes';

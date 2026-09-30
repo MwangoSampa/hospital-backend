@@ -29,9 +29,23 @@ export const createStaffSchema = z
     path: ['specialty'],
   });
 
+// Maps the module the client selected to the backend roles that are allowed
+// to log in via that portal. Sent as an optional field so existing clients
+// without module selection still work.
+export const MODULE_ROLE_MAP = {
+  DOCTOR:       ['DOCTOR'],
+  ADMIN:        ['ADMIN'],
+  RECEPTIONIST: ['RECEPTIONIST'],
+  PHARMACY:     ['PHARMACIST'],
+  LABORATORY:   ['LAB_TECHNICIAN'],
+} as const;
+
+export type LoginModule = keyof typeof MODULE_ROLE_MAP;
+
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
+  module: z.enum(['DOCTOR', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
 });
 
 export const changePasswordSchema = z.object({
@@ -42,4 +56,4 @@ export const changePasswordSchema = z.object({
 export type RegisterPatientInput = z.infer<typeof registerPatientSchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
-export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
