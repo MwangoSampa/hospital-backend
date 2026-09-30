@@ -11,4 +11,6 @@ export * from './pharmacy';
 export * from './laboratory';
 export * from './paymentRequests';
 export * from './auditLogs';
+export * from './triage';
+export * from './clinicalRecords';
 export * from './relations';

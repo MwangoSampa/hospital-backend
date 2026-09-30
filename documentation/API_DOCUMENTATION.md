@@ -9,6 +9,21 @@ This directory contains official technical documentation for the **Smart Hospita
 
 All endpoints are organized logically under the `/api/v1` base route namespace using standard RESTful HTTP methods.
 
+### AI Clinical Assistance Module (`/api/v1/ai`)
+
+These endpoints are decision-support tools for authorized staff, not diagnostic or prescribing services. The server sends only the context supplied in the request to Gemini; do not include patient identifiers unless your privacy, consent, and data-processing controls allow it. Configure `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) in the server environment before use.
+
+| Method | Endpoint Path | Description | Access Level |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/ai/doctor/assist` | Clinical question and optional structured clinical context | `ADMIN`, `DOCTOR` |
+| `POST` | `/api/v1/ai/laboratory/interpret` | Summarize supplied laboratory results and identify patterns | `ADMIN`, `DOCTOR`, `LAB_TECHNICIAN` |
+
+`POST /ai/doctor/assist` body: `{ "question": "...", "clinicalContext": { "age": 45, "symptoms": ["..."], "vitals": { "bloodPressure": "..." } } }`.
+
+`POST /ai/laboratory/interpret` body: `{ "results": [{ "testName": "Hemoglobin", "value": "10.2", "unit": "g/dL", "referenceRange": "12-16", "flag": "LOW" }], "clinicalContext": { "age": 32 } }`.
+
+Both return `data.response`, a mandatory clinician-review `data.disclaimer`, and the configured `data.model`. When no Gemini key is configured, they return `503 AI_NOT_CONFIGURED`.
+
 ### 🔑 Authentication Module (`/api/v1/auth`)
 
 | Method | Endpoint Path | Description | Access Level |

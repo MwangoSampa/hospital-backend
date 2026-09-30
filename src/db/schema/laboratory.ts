@@ -26,11 +26,12 @@ export const labOrders = mysqlTable('lab_orders', {
     .notNull()
     .references(() => doctorProfiles.id),
   appointmentId: refColumn('appointment_id').references(() => appointments.id, { onDelete: 'set null' }),
-  status: mysqlEnum('status', labOrderStatusValues).notNull().default('ORDERED'),
+  status: mysqlEnum('status', labOrderStatusValues).notNull().default('REQUESTED'),
   orderedAt: timestamp('ordered_at').notNull().defaultNow(),
   completedAt: timestamp('completed_at'),
   recordedByUserId: refColumn('recorded_by_user_id').references(() => users.id),
   notes: varchar('notes', { length: 500 }),
+  reportFileUrl: varchar('report_file_url', { length: 500 }),
 });
 
 export const labOrderItems = mysqlTable('lab_order_items', {

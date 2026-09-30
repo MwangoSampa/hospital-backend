@@ -19,6 +19,10 @@ import laboratoryRoutes from './modules/laboratory/laboratory.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import paymentRequestsRoutes from './modules/paymentRequests/paymentRequests.routes';
 import auditLogsRoutes from './modules/auditLogs/auditLogs.routes';
+import aiRoutes from './modules/ai/ai.routes';
+import triageRoutes from './modules/triage/triage.routes';
+import clinicalRecordsRoutes from './modules/clinicalRecords/clinicalRecords.routes';
+import analyticsRoutes from './modules/analytics/analytics.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -67,6 +71,10 @@ export function createApp(): Express {
   apiV1.use('/reports', reportsRoutes);
   apiV1.use('/payment-requests', paymentRequestsRoutes);
   apiV1.use('/audit-logs', auditLogsRoutes);
+  apiV1.use('/ai', aiRoutes);
+  apiV1.use('/triage', triageRoutes);
+  apiV1.use('/clinical-records', clinicalRecordsRoutes);
+  apiV1.use('/analytics', analyticsRoutes);
 
   app.use('/api/v1', apiV1);
 
