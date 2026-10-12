@@ -8,6 +8,8 @@ import {
   listMedicationsQuerySchema,
   createPrescriptionSchema,
   listPrescriptionsQuerySchema,
+  updatePrescriptionStatusSchema,
+  dispensePrescriptionSchema,
 } from './pharmacy.schema';
 import * as pharmacyController from './pharmacy.controller';
 
@@ -44,7 +46,18 @@ router.post(
 );
 router.get('/prescriptions', validate({ query: listPrescriptionsQuerySchema }), pharmacyController.listPrescriptions);
 router.get('/prescriptions/:id', pharmacyController.getPrescription);
-router.patch('/prescriptions/:id/dispense', authorize('ADMIN', 'PHARMACIST'), pharmacyController.dispensePrescription);
+router.patch(
+  '/prescriptions/:id/dispense',
+  authorize('ADMIN', 'PHARMACIST'),
+  validate({ body: dispensePrescriptionSchema }),
+  pharmacyController.dispensePrescription,
+);
+router.patch(
+  '/prescriptions/:id/status',
+  authorize('ADMIN', 'PHARMACIST'),
+  validate({ body: updatePrescriptionStatusSchema }),
+  pharmacyController.updatePrescriptionStatus,
+);
 router.patch('/prescriptions/:id/cancel', pharmacyController.cancelPrescription);
 
 export default router;

@@ -56,7 +56,7 @@ describe('Laboratory module', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.data.patientId).toBe(patient.profileId);
-      expect(res.body.data.status).toBe('ORDERED');
+      expect(res.body.data.status).toBe('REQUESTED');
     });
 
     it('forbids a patient from ordering their own lab test', async () => {
@@ -179,6 +179,11 @@ describe('Laboratory module', () => {
         .set(authHeader(doctor.accessToken))
         .send({ patientId: patient.profileId, testIds: [test.body.data.id] });
 
+      await request(app)
+        .patch(`/api/v1/laboratory/orders/${order.body.data.id}/status`)
+        .set(authHeader(labTech.accessToken))
+        .send({ status: 'SAMPLE_COLLECTED' });
+
       const res = await request(app)
         .patch(`/api/v1/laboratory/orders/${order.body.data.id}/result`)
         .set(authHeader(labTech.accessToken))
@@ -215,6 +220,11 @@ describe('Laboratory module', () => {
         .send({ patientId: patient.profileId, testIds: [testA.body.data.id, testB.body.data.id] });
 
       await request(app)
+        .patch(`/api/v1/laboratory/orders/${order.body.data.id}/status`)
+        .set(authHeader(labTech.accessToken))
+        .send({ status: 'SAMPLE_COLLECTED' });
+
+      await request(app)
         .patch(`/api/v1/laboratory/orders/${order.body.data.id}/result`)
         .set(authHeader(labTech.accessToken))
         .send({ labTestId: testA.body.data.id, result: 'Normal' });
@@ -235,6 +245,31 @@ describe('Laboratory module', () => {
         .set(authHeader(labTech.accessToken));
 
       expect(finalOrder.body.data.status).toBe('COMPLETED');
+    });
+
+    it('refuses results before the sample has been collected', async () => {
+      const admin = await createAdmin();
+      const doctor = await createStaff(admin.accessToken, 'DOCTOR');
+      const labTech = await createStaff(admin.accessToken, 'LAB_TECHNICIAN');
+      const patient = await registerPatient();
+
+      const test = await request(app)
+        .post('/api/v1/laboratory/tests')
+        .set(authHeader(admin.accessToken))
+        .send({ name: 'Full Blood Count', price: 15, turnaroundHours: 24 });
+
+      const order = await request(app)
+        .post('/api/v1/laboratory/orders')
+        .set(authHeader(doctor.accessToken))
+        .send({ patientId: patient.profileId, testIds: [test.body.data.id] });
+
+      const res = await request(app)
+        .patch(`/api/v1/laboratory/orders/${order.body.data.id}/result`)
+        .set(authHeader(labTech.accessToken))
+        .send({ labTestId: test.body.data.id, result: 'Normal' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('SAMPLE_NOT_COLLECTED');
     });
 
     it('forbids a doctor from recording a lab result', async () => {

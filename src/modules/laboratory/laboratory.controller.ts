@@ -41,7 +41,7 @@ export const listLabOrders = asyncHandler(async (req: Request, res: Response) =>
   const { page, limit, status, patientId } = req.query as unknown as {
     page: number;
     limit: number;
-    status?: 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+    status?: 'REQUESTED' | 'SAMPLE_COLLECTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
     patientId?: string;
   };
   const result = await laboratoryService.listLabOrders(req.user!, { page, limit }, { status, patientId });
@@ -55,6 +55,11 @@ export const getLabOrder = asyncHandler(async (req: Request, res: Response) => {
 
 export const recordResult = asyncHandler(async (req: Request, res: Response) => {
   const order = await laboratoryService.recordResult(idParam(req), req.user!, req.body);
+  res.status(200).json({ data: order });
+});
+
+export const updateLabOrderStatus = asyncHandler(async (req: Request, res: Response) => {
+  const order = await laboratoryService.updateLabOrderStatus(idParam(req), req.user!, req.body);
   res.status(200).json({ data: order });
 });
 

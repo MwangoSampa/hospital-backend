@@ -5,6 +5,7 @@ import { invoiceItems, invoices, patientProfiles, payments, users } from '../../
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
 import { dispatchNotification } from '../notifications/notifications.service';
+import { generateReceiptPdf, type ReceiptData } from '../../lib/receipt';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateInvoiceInput, ListInvoicesQuery, RecordPaymentInput } from './billing.schema';
 
@@ -209,6 +210,65 @@ export async function applyPaymentToInvoice(
 export async function recordPayment(invoiceId: string, actor: AuthenticatedUser, input: RecordPaymentInput) {
   assertCanManageBilling(actor);
   return applyPaymentToInvoice(invoiceId, input, actor.id);
+}
+
+/**
+ * Assembles the data needed for a payment's PDF receipt and renders it.
+ * Access follows the same rule as viewing the invoice itself: the
+ * patient who owns it, or reception/admin staff.
+ */
+export async function generatePaymentReceipt(
+  invoiceId: string,
+  paymentId: string,
+  actor: AuthenticatedUser,
+): Promise<{ pdf: Buffer; fileName: string }> {
+  const invoice = await getInvoiceRow(invoiceId);
+  const patientOwner = await getPatientOwner(invoice.patientId);
+  assertCanViewInvoice(patientOwner.userId, actor);
+
+  const [payment] = await db
+    .select({
+      id: payments.id,
+      amount: payments.amount,
+      method: payments.method,
+      reference: payments.reference,
+      paidAt: payments.paidAt,
+      receivedByFirstName: users.firstName,
+      receivedByLastName: users.lastName,
+    })
+    .from(payments)
+    .innerJoin(users, eq(payments.receivedByUserId, users.id))
+    .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
+    .limit(1);
+
+  if (!payment) {
+    throw new NotFoundError('Payment not found on this invoice');
+  }
+
+  const items = await db.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId));
+
+  const receiptData: ReceiptData = {
+    receiptNumber: payment.id,
+    invoiceId,
+    paidAt: payment.paidAt,
+    amount: payment.amount,
+    method: payment.method,
+    reference: payment.reference,
+    patientName: `${patientOwner.firstName} ${patientOwner.lastName}`,
+    receivedByName: `${payment.receivedByFirstName} ${payment.receivedByLastName}`,
+    invoiceTotal: invoice.totalAmount,
+    invoiceAmountPaid: invoice.amountPaid,
+    invoiceStatus: invoice.status,
+    items: items.map((item) => ({
+      description: item.description,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      amount: item.amount,
+    })),
+  };
+
+  const pdf = await generateReceiptPdf(receiptData);
+  return { pdf, fileName: `receipt-${payment.id}.pdf` };
 }
 
 export async function cancelInvoice(id: string, actor: AuthenticatedUser) {

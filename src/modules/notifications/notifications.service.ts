@@ -4,7 +4,12 @@ import { db } from '../../db/client';
 import { notifications, notificationDeliveries, users } from '../../db/schema';
 import { notificationTypeValues } from '../../db/schema/enums';
 import { sendEmail } from './email.service';
-import { sendSms } from './sms.service';
+// Uses the shared, safely-degrading SMS wrapper (lib/sms.ts) rather than
+// this module's own older sms.service.ts - that older file called the
+// Africa's Talking SDK unconditionally at startup and crashed the whole
+// server the moment AFRICASTALKING_API_KEY/AFRICASTALKING_USERNAME
+// weren't set, instead of just disabling SMS. See sms.ts's own comment.
+import { sendSms } from '../../lib/sms';
 import { logger } from '../../config/logger';
 import { NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';

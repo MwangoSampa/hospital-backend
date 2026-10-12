@@ -27,3 +27,10 @@ export const updatePatient = asyncHandler(async (req: Request, res: Response) =>
   const patient = await patientsService.updatePatient(idParam(req), req.user!, req.body, req.ip);
   res.status(200).json({ data: patient });
 });
+
+export const downloadHealthCard = asyncHandler(async (req: Request, res: Response) => {
+  const { pdf, fileName } = await patientsService.generateHealthCard(idParam(req), req.user!);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+  res.status(200).send(pdf);
+});

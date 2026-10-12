@@ -28,6 +28,7 @@ export const labOrders = mysqlTable('lab_orders', {
   appointmentId: refColumn('appointment_id').references(() => appointments.id, { onDelete: 'set null' }),
   status: mysqlEnum('status', labOrderStatusValues).notNull().default('REQUESTED'),
   orderedAt: timestamp('ordered_at').notNull().defaultNow(),
+  sampleCollectedAt: timestamp('sample_collected_at'),
   completedAt: timestamp('completed_at'),
   recordedByUserId: refColumn('recorded_by_user_id').references(() => users.id),
   notes: varchar('notes', { length: 500 }),

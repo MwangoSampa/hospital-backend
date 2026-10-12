@@ -1,42 +1,24 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response } from 'express';
+import { asyncHandler } from '../../utils/asyncHandler';
+import { idParam } from '../../utils/httpParams';
 import * as clinicalRecordsService from './clinicalRecords.service';
-import { db } from '../../db/client';
-import { doctorProfiles } from '../../db/schema';
-import { eq } from 'drizzle-orm';
-import { AppError } from '../../utils/AppError';
 
-export const createClinicalRecord = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = req.user!.id;
-    const doctors = await db.select().from(doctorProfiles).where(eq(doctorProfiles.userId, userId)).limit(1);
-    if (!doctors.length) {
-      throw new AppError('Only doctors can create clinical records', 403);
-    }
-    const result = await clinicalRecordsService.createClinicalRecord(doctors[0].id, req.body);
-    res.status(201).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
+export const createClinicalRecord = asyncHandler(async (req: Request, res: Response) => {
+  const record = await clinicalRecordsService.createClinicalRecord(req.user!, req.body);
+  res.status(201).json({ data: record });
+});
 
-export const getPatientRecords = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    // If patient, can only view own records.
-    if (req.user!.role === 'PATIENT') {
-      // Logic to verify patientId matches would go here...
-    }
-    const result = await clinicalRecordsService.getPatientRecords(req.params.patientId as string);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
+export const getClinicalRecord = asyncHandler(async (req: Request, res: Response) => {
+  const record = await clinicalRecordsService.getClinicalRecord(req.user!, idParam(req));
+  res.status(200).json({ data: record });
+});
 
-export const getRecordById = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await clinicalRecordsService.getRecordById(req.params.id as string);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
+export const getMyTimeline = asyncHandler(async (req: Request, res: Response) => {
+  const entries = await clinicalRecordsService.getPatientTimeline(req.user!);
+  res.status(200).json({ data: entries });
+});
+
+export const getPatientTimeline = asyncHandler(async (req: Request, res: Response) => {
+  const entries = await clinicalRecordsService.getPatientTimeline(req.user!, idParam(req), req.ip);
+  res.status(200).json({ data: entries });
+});

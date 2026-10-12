@@ -128,6 +128,8 @@ export const triageRecordsRelations = relations(triageRecords, ({ one, many }) =
 export const patientQueueRelations = relations(patientQueue, ({ one }) => ({
   patient: one(patientProfiles, { fields: [patientQueue.patientId], references: [patientProfiles.id] }),
   triageRecord: one(triageRecords, { fields: [patientQueue.triageId], references: [triageRecords.id] }),
+  appointment: one(appointments, { fields: [patientQueue.appointmentId], references: [appointments.id] }),
+  doctor: one(doctorProfiles, { fields: [patientQueue.doctorId], references: [doctorProfiles.id] }),
 }));
 
 export const clinicalRecordsRelations = relations(clinicalRecords, ({ one }) => ({

@@ -19,7 +19,7 @@ export const createStaffSchema = z
     firstName: z.string().min(1),
     lastName: z.string().min(1),
     phone: z.string().min(7),
-    role: z.enum(['DOCTOR', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
+    role: z.enum(['DOCTOR', 'NURSE', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
     specialty: z.string().optional(),
     licenseNumber: z.string().optional(),
     consultationFee: z.number().positive().optional(),
@@ -33,7 +33,9 @@ export const createStaffSchema = z
 // to log in via that portal. Sent as an optional field so existing clients
 // without module selection still work.
 export const MODULE_ROLE_MAP = {
+  PATIENT:      ['PATIENT'],
   DOCTOR:       ['DOCTOR'],
+  NURSE:        ['NURSE'],
   ADMIN:        ['ADMIN'],
   RECEPTIONIST: ['RECEPTIONIST'],
   PHARMACY:     ['PHARMACIST'],
@@ -45,7 +47,7 @@ export type LoginModule = keyof typeof MODULE_ROLE_MAP;
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
-  module: z.enum(['DOCTOR', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
+  module: z.enum(['PATIENT', 'DOCTOR', 'NURSE', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
 });
 
 export const changePasswordSchema = z.object({
@@ -56,4 +58,4 @@ export const changePasswordSchema = z.object({
 export type RegisterPatientInput = z.infer<typeof registerPatientSchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
-export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

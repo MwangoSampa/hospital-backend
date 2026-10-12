@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "87baa400-17ca-4335-8f0a-a2ee62e72db5",
+  "id": "ece14c17-7c7f-4b68-8a2e-6e00d701e63c",
   "prevId": "ec4e364b-0835-443b-82b8-9405a6f40688",
   "tables": {
     "users": {
@@ -713,7 +713,7 @@
         },
         "type": {
           "name": "type",
-          "type": "enum('APPOINTMENT_REMINDER','APPOINTMENT_CONFIRMED','APPOINTMENT_CANCELLED','LAB_RESULT','PRESCRIPTION_READY','LOW_STOCK','WORKFLOW_UPDATE','FOLLOW_UP_REMINDER','GENERAL')",
+          "type": "enum('APPOINTMENT_REMINDER','APPOINTMENT_CONFIRMED','APPOINTMENT_CANCELLED','GENERAL')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -1128,27 +1128,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "category": {
-          "name": "category",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "batch_number": {
-          "name": "batch_number",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "expiry_date": {
-          "name": "expiry_date",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "unit_price": {
           "name": "unit_price",
           "type": "decimal(10,2)",
@@ -1323,7 +1302,7 @@
         },
         "status": {
           "name": "status",
-          "type": "enum('PENDING','PROCESSING','DISPENSED','PARTIALLY_DISPENSED','UNAVAILABLE','CANCELLED')",
+          "type": "enum('PENDING','DISPENSED','CANCELLED')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
@@ -1546,11 +1525,11 @@
         },
         "status": {
           "name": "status",
-          "type": "enum('REQUESTED','SAMPLE_COLLECTED','IN_PROGRESS','COMPLETED','CANCELLED')",
+          "type": "enum('ORDERED','IN_PROGRESS','COMPLETED','CANCELLED')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "'REQUESTED'"
+          "default": "'ORDERED'"
         },
         "ordered_at": {
           "name": "ordered_at",
@@ -1576,13 +1555,6 @@
         },
         "notes": {
           "name": "notes",
-          "type": "varchar(500)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "report_file_url": {
-          "name": "report_file_url",
           "type": "varchar(500)",
           "primaryKey": false,
           "notNull": false,
@@ -1787,11 +1759,25 @@
         },
         "status": {
           "name": "status",
-          "type": "enum('PENDING','APPROVED','DECLINED')",
+          "type": "enum('PENDING','SUCCESS','FAILED')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
           "default": "'PENDING'"
+        },
+        "checkout_request_id": {
+          "name": "checkout_request_id",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "failure_reason": {
+          "name": "failure_reason",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",
@@ -1809,7 +1795,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "payment_requests_checkout_request_id_idx": {
+          "name": "payment_requests_checkout_request_id_idx",
+          "columns": [
+            "checkout_request_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "payment_requests_invoice_id_invoices_id_fk": {
           "name": "payment_requests_invoice_id_invoices_id_fk",
@@ -1972,384 +1966,6 @@
       "compositePrimaryKeys": {
         "audit_logs_id": {
           "name": "audit_logs_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "patient_queue": {
-      "name": "patient_queue",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "patient_id": {
-          "name": "patient_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "triage_id": {
-          "name": "triage_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "enum('WAITING','CALLED','IN_CONSULTATION','COMPLETED','CANCELLED')",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'WAITING'"
-        },
-        "joined_at": {
-          "name": "joined_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(now())"
-        },
-        "called_at": {
-          "name": "called_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "patient_queue_patient_id_patient_profiles_id_fk": {
-          "name": "patient_queue_patient_id_patient_profiles_id_fk",
-          "tableFrom": "patient_queue",
-          "tableTo": "patient_profiles",
-          "columnsFrom": [
-            "patient_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "patient_queue_triage_id_triage_records_id_fk": {
-          "name": "patient_queue_triage_id_triage_records_id_fk",
-          "tableFrom": "patient_queue",
-          "tableTo": "triage_records",
-          "columnsFrom": [
-            "triage_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "patient_queue_id": {
-          "name": "patient_queue_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "triage_records": {
-      "name": "triage_records",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "patient_id": {
-          "name": "patient_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "appointment_id": {
-          "name": "appointment_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "temperature": {
-          "name": "temperature",
-          "type": "decimal(5,2)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "blood_pressure": {
-          "name": "blood_pressure",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "heart_rate": {
-          "name": "heart_rate",
-          "type": "int",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "symptoms": {
-          "name": "symptoms",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "reason_for_visit": {
-          "name": "reason_for_visit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "relevant_existing_conditions": {
-          "name": "relevant_existing_conditions",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "priority": {
-          "name": "priority",
-          "type": "enum('LOW','NORMAL','HIGH','URGENT')",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'NORMAL'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(now())"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "(now())"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "triage_records_patient_id_patient_profiles_id_fk": {
-          "name": "triage_records_patient_id_patient_profiles_id_fk",
-          "tableFrom": "triage_records",
-          "tableTo": "patient_profiles",
-          "columnsFrom": [
-            "patient_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "triage_records_appointment_id_appointments_id_fk": {
-          "name": "triage_records_appointment_id_appointments_id_fk",
-          "tableFrom": "triage_records",
-          "tableTo": "appointments",
-          "columnsFrom": [
-            "appointment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "triage_records_id": {
-          "name": "triage_records_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "clinical_records": {
-      "name": "clinical_records",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "patient_id": {
-          "name": "patient_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "doctor_id": {
-          "name": "doctor_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "appointment_id": {
-          "name": "appointment_id",
-          "type": "varchar(36)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "consultation_notes": {
-          "name": "consultation_notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "symptoms": {
-          "name": "symptoms",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "diagnosis": {
-          "name": "diagnosis",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "treatment_plan": {
-          "name": "treatment_plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "allergies": {
-          "name": "allergies",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "relevant_medical_history": {
-          "name": "relevant_medical_history",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "follow_up_date": {
-          "name": "follow_up_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(now())"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "(now())"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "clinical_records_patient_id_patient_profiles_id_fk": {
-          "name": "clinical_records_patient_id_patient_profiles_id_fk",
-          "tableFrom": "clinical_records",
-          "tableTo": "patient_profiles",
-          "columnsFrom": [
-            "patient_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "clinical_records_doctor_id_doctor_profiles_id_fk": {
-          "name": "clinical_records_doctor_id_doctor_profiles_id_fk",
-          "tableFrom": "clinical_records",
-          "tableTo": "doctor_profiles",
-          "columnsFrom": [
-            "doctor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "clinical_records_appointment_id_appointments_id_fk": {
-          "name": "clinical_records_appointment_id_appointments_id_fk",
-          "tableFrom": "clinical_records",
-          "tableTo": "appointments",
-          "columnsFrom": [
-            "appointment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "clinical_records_id": {
-          "name": "clinical_records_id",
           "columns": [
             "id"
           ]

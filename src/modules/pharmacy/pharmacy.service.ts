@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { and, desc, eq, like, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, lte, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client';
 import { medications, prescriptionItems, prescriptions, patientProfiles, doctorProfiles, users } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
@@ -13,6 +13,8 @@ import type {
   ListMedicationsQuery,
   CreatePrescriptionInput,
   ListPrescriptionsQuery,
+  UpdatePrescriptionStatusInput,
+  DispensePrescriptionInput,
 } from './pharmacy.schema';
 
 const STAFF_WHO_MANAGE_MEDICATIONS = ['ADMIN', 'PHARMACIST'] as const;
@@ -38,6 +40,9 @@ export async function createMedication(actor: AuthenticatedUser, input: CreateMe
     unitPrice: input.unitPrice.toFixed(2),
     stockQuantity: input.stockQuantity,
     reorderLevel: input.reorderLevel,
+    category: input.category,
+    batchNumber: input.batchNumber,
+    expiryDate: input.expiryDate ? new Date(`${input.expiryDate}T00:00:00`) : undefined,
   });
 
   return getMedicationById(id);
@@ -86,6 +91,9 @@ export async function updateMedication(actor: AuthenticatedUser, id: string, inp
   const updateValues: Record<string, unknown> = { ...input };
   if (input.unitPrice !== undefined) {
     updateValues.unitPrice = input.unitPrice.toFixed(2);
+  }
+  if (input.expiryDate !== undefined) {
+    updateValues.expiryDate = new Date(`${input.expiryDate}T00:00:00`);
   }
 
   await db.update(medications).set(updateValues).where(eq(medications.id, id));
@@ -165,14 +173,29 @@ async function getPrescriptionWithDetails(id: string) {
       id: prescriptionItems.id,
       medicationId: prescriptionItems.medicationId,
       quantity: prescriptionItems.quantity,
+      dispensedQuantity: prescriptionItems.dispensedQuantity,
       dosageInstructions: prescriptionItems.dosageInstructions,
       medicationName: medications.name,
+      stockQuantity: medications.stockQuantity,
     })
     .from(prescriptionItems)
     .innerJoin(medications, eq(prescriptionItems.medicationId, medications.id))
     .where(eq(prescriptionItems.prescriptionId, id));
 
-  return { ...prescription, patient: patientRow, doctor: doctorRow, items };
+  return {
+    ...prescription,
+    patient: patientRow,
+    doctor: doctorRow,
+    items: items.map(withMedication),
+  };
+}
+
+function withMedication<T extends { medicationName: string; stockQuantity: number; quantity: number; dispensedQuantity: number }>(item: T) {
+  return {
+    ...item,
+    remainingQuantity: item.quantity - item.dispensedQuantity,
+    medication: { name: item.medicationName, stockQuantity: item.stockQuantity },
+  };
 }
 
 export async function createPrescription(actor: AuthenticatedUser, input: CreatePrescriptionInput) {
@@ -256,7 +279,44 @@ export async function listPrescriptions(
     db.select({ count: sql<number>`count(*)` }).from(prescriptions).where(whereClause),
   ]);
 
-  return { data: rows, meta: buildMeta(pagination, count) };
+  const ids = rows.map((r) => r.id);
+  const patientIds = [...new Set(rows.map((r) => r.patientId))];
+  const [itemRows, patientRows] = await Promise.all([
+    ids.length
+      ? db
+          .select({
+            id: prescriptionItems.id,
+            prescriptionId: prescriptionItems.prescriptionId,
+            medicationId: prescriptionItems.medicationId,
+            quantity: prescriptionItems.quantity,
+            dispensedQuantity: prescriptionItems.dispensedQuantity,
+            dosageInstructions: prescriptionItems.dosageInstructions,
+            medicationName: medications.name,
+            stockQuantity: medications.stockQuantity,
+          })
+          .from(prescriptionItems)
+          .innerJoin(medications, eq(prescriptionItems.medicationId, medications.id))
+          .where(inArray(prescriptionItems.prescriptionId, ids))
+      : Promise.resolve([]),
+    patientIds.length
+      ? db
+          .select({ id: patientProfiles.id, firstName: users.firstName, lastName: users.lastName })
+          .from(patientProfiles)
+          .innerJoin(users, eq(patientProfiles.userId, users.id))
+          .where(inArray(patientProfiles.id, patientIds))
+      : Promise.resolve([]),
+  ]);
+
+  const data = rows.map((rx) => {
+    const patient = patientRows.find((p) => p.id === rx.patientId);
+    return {
+      ...rx,
+      patient: patient ? { firstName: patient.firstName, lastName: patient.lastName } : undefined,
+      items: itemRows.filter((i) => i.prescriptionId === rx.id).map(withMedication),
+    };
+  });
+
+  return { data, meta: buildMeta(pagination, count) };
 }
 
 export async function getPrescription(id: string, actor: AuthenticatedUser) {
@@ -268,40 +328,81 @@ export async function getPrescription(id: string, actor: AuthenticatedUser) {
   return details;
 }
 
-export async function dispensePrescription(id: string, actor: AuthenticatedUser) {
+const DISPENSABLE_STATUSES = ['PENDING', 'PROCESSING', 'PARTIALLY_DISPENSED', 'UNAVAILABLE'];
+
+export async function dispensePrescription(id: string, actor: AuthenticatedUser, input: DispensePrescriptionInput = {}) {
   if (actor.role !== 'PHARMACIST' && actor.role !== 'ADMIN') {
     throw new ForbiddenError('Only a pharmacist or admin can dispense a prescription');
   }
 
   const details = await getPrescriptionWithDetails(id);
-  if (details.status !== 'PENDING') {
+  if (!DISPENSABLE_STATUSES.includes(details.status)) {
     throw new BadRequestError(
-      `Cannot dispense a prescription that is already ${details.status.toLowerCase()}`,
+      `Cannot dispense a prescription that is already ${details.status.replace('_', ' ').toLowerCase()}`,
       'INVALID_STATUS',
     );
   }
 
+  // What to hand over now: either exactly what was requested, or everything still owed.
+  const plan = input.items
+    ? input.items.map((requested) => {
+        const item = details.items.find((i) => i.medicationId === requested.medicationId);
+        if (!item) throw new BadRequestError('One of the medicines is not on this prescription', 'NOT_ON_PRESCRIPTION');
+        if (requested.quantity > item.remainingQuantity) {
+          throw new BadRequestError(
+            `Only ${item.remainingQuantity} of ${item.medicationName} is still owed on this prescription`,
+            'OVER_DISPENSE',
+          );
+        }
+        return { item, quantity: requested.quantity };
+      })
+    : details.items.filter((i) => i.remainingQuantity > 0).map((item) => ({ item, quantity: item.remainingQuantity }));
+
+  if (plan.length === 0) {
+    throw new BadRequestError('Nothing left to dispense on this prescription', 'NOTHING_TO_DISPENSE');
+  }
+
+  const lowStock: { name: string; stock: number }[] = [];
+
   await db.transaction(async (tx) => {
-    for (const item of details.items) {
+    for (const { item, quantity } of plan) {
       const [medication] = await tx.select().from(medications).where(eq(medications.id, item.medicationId)).limit(1);
-      if (!medication) {
-        throw new NotFoundError(`Medication ${item.medicationName} no longer exists`);
-      }
-      if (medication.stockQuantity < item.quantity) {
+      if (!medication) throw new NotFoundError(`Medication ${item.medicationName} no longer exists`);
+      if (medication.expiryDate && medication.expiryDate < new Date()) {
         throw new BadRequestError(
-          `Not enough stock of ${item.medicationName} to dispense this prescription`,
+          `${item.medicationName} (batch ${medication.batchNumber ?? 'unknown'}) expired on ${medication.expiryDate
+            .toISOString()
+            .slice(0, 10)} - it must not be dispensed. Restock with a new batch first.`,
+          'MEDICATION_EXPIRED',
+        );
+      }
+      if (medication.stockQuantity < quantity) {
+        throw new BadRequestError(
+          `Not enough ${item.medicationName} in stock (have ${medication.stockQuantity}, need ${quantity}). Dispense a smaller amount or mark it unavailable.`,
           'INSUFFICIENT_STOCK',
         );
       }
+      const newStock = medication.stockQuantity - quantity;
+      await tx.update(medications).set({ stockQuantity: newStock }).where(eq(medications.id, item.medicationId));
       await tx
-        .update(medications)
-        .set({ stockQuantity: medication.stockQuantity - item.quantity })
-        .where(eq(medications.id, item.medicationId));
+        .update(prescriptionItems)
+        .set({ dispensedQuantity: item.dispensedQuantity + quantity })
+        .where(eq(prescriptionItems.id, item.id));
+      if (newStock <= medication.reorderLevel) lowStock.push({ name: medication.name, stock: newStock });
     }
+
+    const [{ owed }] = await tx
+      .select({ owed: sql<number>`coalesce(sum(${prescriptionItems.quantity} - ${prescriptionItems.dispensedQuantity}), 0)` })
+      .from(prescriptionItems)
+      .where(eq(prescriptionItems.prescriptionId, id));
 
     await tx
       .update(prescriptions)
-      .set({ status: 'DISPENSED', dispensedByUserId: actor.id, dispensedAt: new Date() })
+      .set({
+        status: Number(owed) > 0 ? 'PARTIALLY_DISPENSED' : 'DISPENSED',
+        dispensedByUserId: actor.id,
+        dispensedAt: new Date(),
+      })
       .where(eq(prescriptions.id, id));
   });
 
@@ -309,12 +410,61 @@ export async function dispensePrescription(id: string, actor: AuthenticatedUser)
 
   await dispatchNotification({
     userId: updated.patient.userId,
-    type: 'GENERAL',
-    title: 'Prescription ready',
-    message: 'Your prescribed medication has been dispensed and is ready for pickup.',
+    type: 'PRESCRIPTION_READY',
+    title: updated.status === 'DISPENSED' ? 'Prescription ready' : 'Prescription partly ready',
+    message:
+      updated.status === 'DISPENSED'
+        ? 'Your medication has been dispensed and is ready for pickup at the pharmacy.'
+        : 'Part of your medication is ready for pickup. The pharmacy will let you know when the rest is available.',
   });
 
+  if (lowStock.length > 0) await alertPharmacyLowStock(lowStock);
+
   return updated;
+}
+
+/** Tell every pharmacist (in-app) when a medicine drops to its reorder level. */
+async function alertPharmacyLowStock(items: { name: string; stock: number }[]) {
+  const pharmacists = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(inArray(users.role, ['PHARMACIST', 'ADMIN']), eq(users.isActive, true)));
+  const message = items.map((i) => `${i.name}: ${i.stock} left`).join(', ');
+  for (const p of pharmacists) {
+    await dispatchNotification({ userId: p.id, type: 'LOW_STOCK', title: 'Low stock - reorder needed', message });
+  }
+}
+
+export async function updatePrescriptionStatus(id: string, actor: AuthenticatedUser, input: UpdatePrescriptionStatusInput) {
+  if (actor.role !== 'PHARMACIST' && actor.role !== 'ADMIN') {
+    throw new ForbiddenError('Only a pharmacist or admin can update a prescription');
+  }
+  const details = await getPrescriptionWithDetails(id);
+  if (details.status === input.status) return details;
+
+  const allowedFrom: Record<UpdatePrescriptionStatusInput['status'], string[]> = {
+    PROCESSING: ['PENDING', 'UNAVAILABLE'],
+    UNAVAILABLE: ['PENDING', 'PROCESSING', 'PARTIALLY_DISPENSED'],
+  };
+  if (!allowedFrom[input.status].includes(details.status)) {
+    throw new BadRequestError(
+      `A prescription that is ${details.status.replace('_', ' ').toLowerCase()} cannot be marked ${input.status.toLowerCase()}`,
+      'INVALID_STATUS',
+    );
+  }
+
+  await db.update(prescriptions).set({ status: input.status }).where(eq(prescriptions.id, id));
+
+  if (input.status === 'UNAVAILABLE') {
+    await dispatchNotification({
+      userId: details.patient.userId,
+      type: 'PRESCRIPTION_READY',
+      title: 'Medication not available yet',
+      message: `The pharmacy can't fill your prescription right now${input.reason ? `: ${input.reason}` : ''}. We will notify you when it is ready, or your doctor may suggest an alternative.`,
+    });
+  }
+
+  return getPrescriptionWithDetails(id);
 }
 
 export async function cancelPrescription(id: string, actor: AuthenticatedUser) {
@@ -328,9 +478,9 @@ export async function cancelPrescription(id: string, actor: AuthenticatedUser) {
     throw new ForbiddenError('Patients cannot cancel a prescription directly - contact your doctor or pharmacy');
   }
 
-  if (details.status !== 'PENDING') {
+  if (!['PENDING', 'PROCESSING', 'UNAVAILABLE'].includes(details.status)) {
     throw new BadRequestError(
-      `Cannot cancel a prescription that is already ${details.status.toLowerCase()}`,
+      `Cannot cancel a prescription that is already ${details.status.replace('_', ' ').toLowerCase()}`,
       'INVALID_STATUS',
     );
   }

@@ -33,3 +33,12 @@ export const cancelInvoice = asyncHandler(async (req: Request, res: Response) =>
   const invoice = await billingService.cancelInvoice(idParam(req), req.user!);
   res.status(200).json({ data: invoice });
 });
+
+export const downloadReceipt = asyncHandler(async (req: Request, res: Response) => {
+  const invoiceId = idParam(req, 'id');
+  const paymentId = idParam(req, 'paymentId');
+  const { pdf, fileName } = await billingService.generatePaymentReceipt(invoiceId, paymentId, req.user!);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+  res.status(200).send(pdf);
+});

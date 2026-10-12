@@ -9,6 +9,9 @@ export const createMedicationSchema = z.object({
   unitPrice: z.number().positive(),
   stockQuantity: z.number().int().nonnegative().default(0),
   reorderLevel: z.number().int().nonnegative().default(10),
+  category: z.string().max(100).optional(),
+  batchNumber: z.string().max(100).optional(),
+  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expiryDate must be YYYY-MM-DD').optional(),
 });
 
 export const updateMedicationSchema = z.object({
@@ -18,6 +21,9 @@ export const updateMedicationSchema = z.object({
   strength: z.string().max(100).optional(),
   unitPrice: z.number().positive().optional(),
   reorderLevel: z.number().int().nonnegative().optional(),
+  category: z.string().max(100).optional(),
+  batchNumber: z.string().max(100).optional(),
+  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expiryDate must be YYYY-MM-DD').optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -51,6 +57,25 @@ export const createPrescriptionSchema = z.object({
     .min(1, 'A prescription must include at least one medication'),
 });
 
+// Pharmacist workflow steps that are not a dispense: start preparing the
+// order, or flag that a medicine is out of stock.
+export const updatePrescriptionStatusSchema = z.object({
+  status: z.enum(['PROCESSING', 'UNAVAILABLE']),
+  reason: z.string().max(300).optional(),
+});
+
+// Omit `items` to hand over everything still owed. Pass items to dispense
+// only part of it (e.g. pharmacy only has 10 of 20 tablets today).
+export const dispensePrescriptionSchema = z.preprocess(
+  (body) => body ?? {},
+  z.object({
+    items: z
+      .array(z.object({ medicationId: z.string().uuid(), quantity: z.number().int().positive() }))
+      .min(1)
+      .optional(),
+  }),
+);
+
 export const listPrescriptionsQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
@@ -64,3 +89,5 @@ export type AdjustStockInput = z.infer<typeof adjustStockSchema>;
 export type ListMedicationsQuery = z.infer<typeof listMedicationsQuerySchema>;
 export type CreatePrescriptionInput = z.infer<typeof createPrescriptionSchema>;
 export type ListPrescriptionsQuery = z.infer<typeof listPrescriptionsQuerySchema>;
+export type UpdatePrescriptionStatusInput = z.infer<typeof updatePrescriptionStatusSchema>;
+export type DispensePrescriptionInput = z.infer<typeof dispensePrescriptionSchema>;

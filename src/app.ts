@@ -19,9 +19,12 @@ import laboratoryRoutes from './modules/laboratory/laboratory.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import paymentRequestsRoutes from './modules/paymentRequests/paymentRequests.routes';
 import auditLogsRoutes from './modules/auditLogs/auditLogs.routes';
+import reconciliationRoutes from './modules/reconciliation/reconciliation.routes';
+import chatbotRoutes from './modules/chatbot/chatbot.routes';
 import aiRoutes from './modules/ai/ai.routes';
 import triageRoutes from './modules/triage/triage.routes';
-import clinicalRecordsRoutes from './modules/clinicalRecords/clinicalRecords.routes';
+import queueRoutes from './modules/queue/queue.routes';
+import clinicalRecordsRoutes, { timelineRouter } from './modules/clinicalRecords/clinicalRecords.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
 
 export function createApp(): Express {
@@ -61,6 +64,7 @@ export function createApp(): Express {
   const apiV1 = express.Router();
   apiV1.use('/auth', authRoutes);
   apiV1.use('/users', usersRoutes);
+  apiV1.use('/patients', timelineRouter); // /patients/me/timeline, /patients/:id/timeline
   apiV1.use('/patients', patientsRoutes);
   apiV1.use('/doctors', doctorsRoutes);
   apiV1.use('/appointments', appointmentsRoutes);
@@ -71,9 +75,12 @@ export function createApp(): Express {
   apiV1.use('/reports', reportsRoutes);
   apiV1.use('/payment-requests', paymentRequestsRoutes);
   apiV1.use('/audit-logs', auditLogsRoutes);
+  apiV1.use('/reconciliation', reconciliationRoutes);
+  apiV1.use('/chatbot', chatbotRoutes);
   apiV1.use('/ai', aiRoutes);
   apiV1.use('/triage', triageRoutes);
-  apiV1.use('/clinical-records', clinicalRecordsRoutes);
+  apiV1.use('/queue', queueRoutes);
+  apiV1.use('/medical-records', clinicalRecordsRoutes);
   apiV1.use('/analytics', analyticsRoutes);
 
   app.use('/api/v1', apiV1);

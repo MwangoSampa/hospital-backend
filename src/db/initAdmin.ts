@@ -21,6 +21,14 @@ export async function ensureInitialAdmin(): Promise<void> {
     return;
   }
 
+  if (!env.INITIAL_ADMIN_PASSWORD) {
+    logger.warn(
+      'Admin check: no ADMIN account exists and INITIAL_ADMIN_PASSWORD is not set in .env - ' +
+        'skipping auto-creation. Set INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD, then restart.',
+    );
+    return;
+  }
+
   logger.info('Admin check: No ADMIN user found. Initializing initial admin account...');
 
   const passwordHash = await hashPassword(env.INITIAL_ADMIN_PASSWORD);
@@ -51,7 +59,7 @@ export async function ensureInitialAdmin(): Promise<void> {
     passwordHash,
     firstName: env.INITIAL_ADMIN_FIRST_NAME,
     lastName: env.INITIAL_ADMIN_LAST_NAME,
-    phone: env.INITIAL_ADMIN_PHONE,
+    phone: env.INITIAL_ADMIN_PHONE ?? null,
     role: 'ADMIN',
     isActive: true,
   });

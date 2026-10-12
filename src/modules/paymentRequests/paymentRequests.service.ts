@@ -5,9 +5,11 @@ import { paymentRequests, patientProfiles } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { dispatchNotification } from '../notifications/notifications.service';
 import { sendSms } from '../../lib/sms';
+import { initiateMobileCheckout } from '../../lib/payments';
+import { logger } from '../../config/logger';
 import * as billingService from '../billing/billing.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import type { CreatePaymentRequestInput, RespondPaymentRequestInput } from './paymentRequests.schema';
+import type { CreatePaymentRequestInput, SimulateCallbackInput } from './paymentRequests.schema';
 
 const STAFF_WHO_INITIATE_PAYMENTS = ['ADMIN', 'RECEPTIONIST'] as const;
 
@@ -15,6 +17,10 @@ function assertCanInitiatePayment(actor: AuthenticatedUser): void {
   if (!STAFF_WHO_INITIATE_PAYMENTS.includes(actor.role as (typeof STAFF_WHO_INITIATE_PAYMENTS)[number])) {
     throw new ForbiddenError('Only reception or admin staff can initiate a mobile money payment request');
   }
+}
+
+function providerLabel(provider: 'AIRTEL_MONEY' | 'MTN_MONEY'): string {
+  return provider === 'AIRTEL_MONEY' ? 'Airtel Money' : 'MTN Money';
 }
 
 async function getPaymentRequestRow(id: string) {
@@ -37,6 +43,13 @@ async function getOwnPatientProfileId(userId: string): Promise<string> {
   return profile.id;
 }
 
+/**
+ * Initiates the request row, then calls Africa's Talking to actually
+ * push a mobile money prompt to the patient's phone. If AT rejects the
+ * request outright (bad number, gateway not configured, etc.) the row
+ * is saved as FAILED immediately instead of sitting there as a PENDING
+ * request that will never resolve.
+ */
 export async function createPaymentRequest(actor: AuthenticatedUser, input: CreatePaymentRequestInput) {
   assertCanInitiatePayment(actor);
 
@@ -74,12 +87,30 @@ export async function createPaymentRequest(actor: AuthenticatedUser, input: Crea
     status: 'PENDING',
   });
 
-  const providerLabel = input.provider === 'AIRTEL_MONEY' ? 'Airtel Money' : 'MTN Money';
+  const checkout = await initiateMobileCheckout({
+    phoneNumber: input.phone,
+    amount: input.amount,
+    metadata: { paymentRequestId: id, invoiceId: input.invoiceId },
+  });
+
+  if (!checkout.accepted) {
+    await db
+      .update(paymentRequests)
+      .set({ status: 'FAILED', failureReason: checkout.description ?? 'Payment gateway rejected the request', respondedAt: new Date() })
+      .where(eq(paymentRequests.id, id));
+    return getPaymentRequestRow(id);
+  }
+
+  await db
+    .update(paymentRequests)
+    .set({ checkoutRequestId: checkout.transactionId })
+    .where(eq(paymentRequests.id, id));
+
   await dispatchNotification({
     userId: patientOwner.userId,
     type: 'GENERAL',
     title: 'Mobile money payment request',
-    message: `A payment request for ${input.amount.toFixed(2)} via ${providerLabel} is waiting for your approval.`,
+    message: `Check your phone for a ${providerLabel(input.provider)} prompt to pay ${input.amount.toFixed(2)}.`,
   });
 
   return getPaymentRequestRow(id);
@@ -106,46 +137,112 @@ export async function listPendingForPatient(actor: AuthenticatedUser) {
     .where(and(eq(paymentRequests.patientId, ownProfileId), eq(paymentRequests.status, 'PENDING')));
 }
 
-export async function respondToPaymentRequest(
-  id: string,
-  actor: AuthenticatedUser,
-  input: RespondPaymentRequestInput,
+/**
+ * Shared by both the real webhook and the admin simulate-callback
+ * endpoint: moves a PENDING request to its final state and, on success,
+ * actually applies the payment to the invoice. Idempotent - calling it
+ * again on an already-resolved request is a silent no-op, since Africa's
+ * Talking (like most payment gateways) can retry a webhook delivery.
+ */
+async function resolvePaymentRequest(
+  row: typeof paymentRequests.$inferSelect,
+  outcome: { status: 'SUCCESS' | 'FAILED'; reason?: string },
 ) {
-  const row = await getPaymentRequestRow(id);
-
-  const ownProfileId = await getOwnPatientProfileId(actor.id);
-  if (row.patientId !== ownProfileId) {
-    throw new ForbiddenError('This payment request does not belong to you');
-  }
-
   if (row.status !== 'PENDING') {
-    throw new BadRequestError('This payment request has already been responded to', 'INVALID_STATUS');
+    logger.info({ id: row.id, status: row.status }, '[payments] Ignoring callback for an already-resolved payment request');
+    return getPaymentRequestRow(row.id);
   }
-
-  const newStatus = input.approve ? 'APPROVED' : 'DECLINED';
 
   await db
     .update(paymentRequests)
-    .set({ status: newStatus, respondedAt: new Date() })
-    .where(eq(paymentRequests.id, id));
+    .set({
+      status: outcome.status,
+      failureReason: outcome.status === 'FAILED' ? (outcome.reason ?? 'Payment failed') : null,
+      respondedAt: new Date(),
+    })
+    .where(eq(paymentRequests.id, row.id));
 
-  if (input.approve) {
+  if (outcome.status === 'SUCCESS') {
     await billingService.applyPaymentToInvoice(
       row.invoiceId,
       {
         amount: Number(row.amount),
         method: 'MOBILE_MONEY',
-        reference: `${row.provider} - ${row.phone}`,
+        reference: `${row.provider} - ${row.phone}${row.checkoutRequestId ? ` (${row.checkoutRequestId})` : ''}`,
       },
       row.initiatedByUserId,
     );
 
-    const providerLabel = row.provider === 'AIRTEL_MONEY' ? 'Airtel Money' : 'MTN Money';
     await sendSms(
       row.phone,
-      `Your payment of ${Number(row.amount).toFixed(2)} via ${providerLabel} has been confirmed. Thank you.`,
+      `Your payment of ${Number(row.amount).toFixed(2)} via ${providerLabel(row.provider)} has been confirmed. Thank you.`,
+    );
+  } else {
+    await sendSms(
+      row.phone,
+      `Your ${providerLabel(row.provider)} payment of ${Number(row.amount).toFixed(2)} was not completed${
+        outcome.reason ? ` (${outcome.reason})` : ''
+      }. Please ask reception to try again.`,
     );
   }
 
-  return getPaymentRequestRow(id);
+  return getPaymentRequestRow(row.id);
+}
+
+/**
+ * Handles Africa's Talking's payment notification webhook (configured
+ * on your Payment Product as the "Payment Notification URL"). Public,
+ * unauthenticated by design - AT calls this directly, not a logged-in
+ * user - so it's deliberately defensive: a payload it can't make sense
+ * of is logged in full and dropped rather than thrown, since a 500 here
+ * just makes Africa's Talking retry a request that will never succeed.
+ *
+ * NOTE: the exact field names below (transactionId/status/description)
+ * match Africa's Talking's documented Mobile Checkout response shape,
+ * but their *callback* payload wasn't independently verifiable while
+ * building this (their docs site requires JS to render). The raw body
+ * is always logged - check it against what's below on your first real
+ * sandbox test and adjust field names here if they don't match.
+ */
+export async function handlePaymentCallback(rawBody: unknown): Promise<void> {
+  logger.info({ rawBody }, '[payments] Received payment callback');
+
+  if (!rawBody || typeof rawBody !== 'object') {
+    logger.warn('[payments] Payment callback body was not an object - ignoring');
+    return;
+  }
+
+  const body = rawBody as Record<string, unknown>;
+  const transactionId = (body.transactionId ?? body.checkoutRequestId ?? body.id) as string | undefined;
+  const rawStatus = (body.status ?? body.transactionStatus) as string | undefined;
+  const description = (body.description ?? body.reason) as string | undefined;
+
+  if (!transactionId || !rawStatus) {
+    logger.warn({ body }, '[payments] Payment callback missing transactionId/status - ignoring');
+    return;
+  }
+
+  const [row] = await db
+    .select()
+    .from(paymentRequests)
+    .where(eq(paymentRequests.checkoutRequestId, transactionId))
+    .limit(1);
+
+  if (!row) {
+    logger.warn({ transactionId }, '[payments] No payment request found for this callback\'s transactionId');
+    return;
+  }
+
+  const status = rawStatus.toLowerCase() === 'success' ? 'SUCCESS' : 'FAILED';
+  await resolvePaymentRequest(row, { status, reason: description ?? rawStatus });
+}
+
+export async function simulateCallback(id: string, actor: AuthenticatedUser, input: SimulateCallbackInput) {
+  // Route-level authorize('ADMIN') already restricts this, but double
+  // check here too since it directly moves money onto an invoice.
+  if (actor.role !== 'ADMIN') {
+    throw new ForbiddenError('Only admins can simulate a payment callback');
+  }
+  const row = await getPaymentRequestRow(id);
+  return resolvePaymentRequest(row, { status: input.status, reason: input.reason });
 }

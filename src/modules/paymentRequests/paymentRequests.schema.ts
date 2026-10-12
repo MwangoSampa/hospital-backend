@@ -8,10 +8,15 @@ export const createPaymentRequestSchema = z.object({
   amount: z.number().positive(),
 });
 
-export const respondPaymentRequestSchema = z.object({
-  approve: z.boolean(),
-  pin: z.string().min(4, 'PIN must be at least 4 digits').optional(),
+// Admin-only manual override for testing/demoing without a public
+// callback URL configured yet (Africa's Talking needs an internet-
+// reachable HTTPS endpoint to call back to - during local development
+// that usually means not having one). Lets you force a request to
+// SUCCESS/FAILED the same way the real webhook would.
+export const simulateCallbackSchema = z.object({
+  status: z.enum(['SUCCESS', 'FAILED']),
+  reason: z.string().optional(),
 });
 
 export type CreatePaymentRequestInput = z.infer<typeof createPaymentRequestSchema>;
-export type RespondPaymentRequestInput = z.infer<typeof respondPaymentRequestSchema>;
+export type SimulateCallbackInput = z.infer<typeof simulateCallbackSchema>;

@@ -5,6 +5,7 @@ export const userRoleValues = [
   'RECEPTIONIST',
   'PHARMACIST',
   'LAB_TECHNICIAN',
+  'NURSE',
 ] as const;
 
 export const genderValues = ['MALE', 'FEMALE', 'OTHER'] as const;
@@ -48,7 +49,7 @@ export const paymentMethodValues = [
 
 export const mobileMoneyProviderValues = ['AIRTEL_MONEY', 'MTN_MONEY'] as const;
 
-export const paymentRequestStatusValues = ['PENDING', 'APPROVED', 'DECLINED'] as const;
+export const paymentRequestStatusValues = ['PENDING', 'SUCCESS', 'FAILED'] as const;
 
 export const prescriptionStatusValues = [
   'PENDING',

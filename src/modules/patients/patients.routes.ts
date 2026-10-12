@@ -10,12 +10,13 @@ router.use(authenticate);
 
 router.get(
   '/',
-  authorize('ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'),
+  authorize('ADMIN', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'),
   validate({ query: listPatientsQuerySchema }),
   patientsController.listPatients,
 );
 router.get('/me', patientsController.getMyProfile);
 router.get('/:id', patientsController.getPatient);
+router.get('/:id/health-card', patientsController.downloadHealthCard);
 router.patch('/:id', validate({ body: updatePatientSchema }), patientsController.updatePatient);
 
 export default router;

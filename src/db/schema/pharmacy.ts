@@ -49,5 +49,9 @@ export const prescriptionItems = mysqlTable('prescription_items', {
     .notNull()
     .references(() => medications.id),
   quantity: int('quantity').notNull(),
+  // How much of `quantity` the pharmacy has actually handed over so far.
+  // Less than `quantity` means the prescription was only partly dispensed
+  // (e.g. the pharmacy ran short) and the rest is still owed.
+  dispensedQuantity: int('dispensed_quantity').notNull().default(0),
   dosageInstructions: varchar('dosage_instructions', { length: 300 }),
 });

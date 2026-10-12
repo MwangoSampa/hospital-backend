@@ -1,31 +1,21 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
-import { createTriageSchema, updateQueueStatusSchema } from './triage.schema';
+import { createTriageSchema } from './triage.schema';
 import * as triageController from './triage.controller';
 
 const router = Router();
 
 router.use(authenticate);
 
+// The nurse (or reception/doctor/admin) records vital signs on arrival; the system
+// assigns a queue priority. Adding to the queue is a separate step (/queue).
 router.post(
-  '/',
-  authorize('ADMIN', 'RECEPTIONIST'),
+  '/assessments',
+  authorize('ADMIN', 'NURSE', 'RECEPTIONIST', 'DOCTOR'),
   validate({ body: createTriageSchema }),
-  triageController.createTriage,
+  triageController.createAssessment,
 );
-
-router.get(
-  '/queue',
-  authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'),
-  triageController.getQueue,
-);
-
-router.patch(
-  '/queue/:id/status',
-  authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'),
-  validate({ body: updateQueueStatusSchema }),
-  triageController.updateQueueStatus,
-);
+router.get('/assessments/:id', authorize('ADMIN', 'NURSE', 'RECEPTIONIST', 'DOCTOR'), triageController.getAssessment);
 
 export default router;
