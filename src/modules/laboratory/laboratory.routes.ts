@@ -7,6 +7,7 @@ import {
   listLabTestsQuerySchema,
   createLabOrderSchema,
   recordResultSchema,
+  updateLabStatusSchema,
   listLabOrdersQuerySchema,
 } from './laboratory.schema';
 import * as laboratoryController from './laboratory.controller';
@@ -43,6 +44,12 @@ router.patch(
   authorize('ADMIN', 'LAB_TECHNICIAN'),
   validate({ body: recordResultSchema }),
   laboratoryController.recordResult,
+);
+router.patch(
+  '/orders/:id/status',
+  authorize('ADMIN', 'LAB_TECHNICIAN'),
+  validate({ body: updateLabStatusSchema }),
+  laboratoryController.updateLabOrderStatus,
 );
 router.patch('/orders/:id/cancel', laboratoryController.cancelLabOrder);
 

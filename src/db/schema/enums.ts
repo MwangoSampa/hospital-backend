@@ -5,6 +5,7 @@ export const userRoleValues = [
   'RECEPTIONIST',
   'PHARMACIST',
   'LAB_TECHNICIAN',
+  'NURSE',
 ] as const;
 
 export const genderValues = ['MALE', 'FEMALE', 'OTHER'] as const;
@@ -21,6 +22,11 @@ export const notificationTypeValues = [
   'APPOINTMENT_REMINDER',
   'APPOINTMENT_CONFIRMED',
   'APPOINTMENT_CANCELLED',
+  'LAB_RESULT',
+  'PRESCRIPTION_READY',
+  'LOW_STOCK',
+  'WORKFLOW_UPDATE',
+  'FOLLOW_UP_REMINDER',
   'GENERAL',
 ] as const;
 
@@ -43,15 +49,26 @@ export const paymentMethodValues = [
 
 export const mobileMoneyProviderValues = ['AIRTEL_MONEY', 'MTN_MONEY'] as const;
 
-export const paymentRequestStatusValues = ['PENDING', 'APPROVED', 'DECLINED'] as const;
+export const paymentRequestStatusValues = ['PENDING', 'SUCCESS', 'FAILED'] as const;
 
-export const prescriptionStatusValues = ['PENDING', 'DISPENSED', 'CANCELLED'] as const;
+export const prescriptionStatusValues = [
+  'PENDING',
+  'PROCESSING',
+  'DISPENSED',
+  'PARTIALLY_DISPENSED',
+  'UNAVAILABLE',
+  'CANCELLED',
+] as const;
 
 export const labOrderStatusValues = [
-  'ORDERED',
+  'REQUESTED',
+  'SAMPLE_COLLECTED',
   'IN_PROGRESS',
   'COMPLETED',
   'CANCELLED',
 ] as const;
 
 export const auditActionValues = ['CREATE', 'READ', 'UPDATE', 'DELETE'] as const;
+
+export const triagePriorityValues = ['LOW', 'NORMAL', 'HIGH', 'URGENT'] as const;
+export const queueStatusValues = ['WAITING', 'CALLED', 'IN_CONSULTATION', 'COMPLETED', 'CANCELLED'] as const;

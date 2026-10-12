@@ -73,7 +73,7 @@ export async function loginAs(email: string, password: string) {
 
 export async function createStaff(
   adminToken: string,
-  role: 'DOCTOR' | 'RECEPTIONIST' | 'PHARMACIST' | 'LAB_TECHNICIAN',
+  role: 'DOCTOR' | 'NURSE' | 'RECEPTIONIST' | 'PHARMACIST' | 'LAB_TECHNICIAN',
   overrides: Record<string, unknown> = {},
 ): Promise<TestUser> {
   const email = (overrides.email as string) ?? `${unique(role.toLowerCase())}@example.com`;

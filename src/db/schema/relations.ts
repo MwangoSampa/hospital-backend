@@ -9,6 +9,8 @@ import { invoices, invoiceItems, payments } from './billing';
 import { medications, prescriptions, prescriptionItems } from './pharmacy';
 import { labTests, labOrders, labOrderItems } from './laboratory';
 import { auditLogs } from './auditLogs';
+import { triageRecords, patientQueue } from './triage';
+import { clinicalRecords } from './clinicalRecords';
 
 export const usersRelations = relations(users, ({ one, many }) => ({
   patientProfile: one(patientProfiles, {
@@ -38,6 +40,9 @@ export const patientProfilesRelations = relations(patientProfiles, ({ one, many 
   invoices: many(invoices),
   prescriptions: many(prescriptions),
   labOrders: many(labOrders),
+  triageRecords: many(triageRecords),
+  patientQueue: many(patientQueue),
+  clinicalRecords: many(clinicalRecords),
 }));
 
 export const doctorProfilesRelations = relations(doctorProfiles, ({ one, many }) => ({
@@ -46,6 +51,7 @@ export const doctorProfilesRelations = relations(doctorProfiles, ({ one, many })
   appointments: many(appointments),
   prescriptions: many(prescriptions),
   labOrders: many(labOrders),
+  clinicalRecords: many(clinicalRecords),
 }));
 
 export const doctorAvailabilityRelations = relations(doctorAvailability, ({ one }) => ({
@@ -111,4 +117,23 @@ export const labOrdersRelations = relations(labOrders, ({ one, many }) => ({
 export const labOrderItemsRelations = relations(labOrderItems, ({ one }) => ({
   labOrder: one(labOrders, { fields: [labOrderItems.labOrderId], references: [labOrders.id] }),
   labTest: one(labTests, { fields: [labOrderItems.labTestId], references: [labTests.id] }),
+}));
+
+export const triageRecordsRelations = relations(triageRecords, ({ one, many }) => ({
+  patient: one(patientProfiles, { fields: [triageRecords.patientId], references: [patientProfiles.id] }),
+  appointment: one(appointments, { fields: [triageRecords.appointmentId], references: [appointments.id] }),
+  queueEntries: many(patientQueue),
+}));
+
+export const patientQueueRelations = relations(patientQueue, ({ one }) => ({
+  patient: one(patientProfiles, { fields: [patientQueue.patientId], references: [patientProfiles.id] }),
+  triageRecord: one(triageRecords, { fields: [patientQueue.triageId], references: [triageRecords.id] }),
+  appointment: one(appointments, { fields: [patientQueue.appointmentId], references: [appointments.id] }),
+  doctor: one(doctorProfiles, { fields: [patientQueue.doctorId], references: [doctorProfiles.id] }),
+}));
+
+export const clinicalRecordsRelations = relations(clinicalRecords, ({ one }) => ({
+  patient: one(patientProfiles, { fields: [clinicalRecords.patientId], references: [patientProfiles.id] }),
+  doctor: one(doctorProfiles, { fields: [clinicalRecords.doctorId], references: [doctorProfiles.id] }),
+  appointment: one(appointments, { fields: [clinicalRecords.appointmentId], references: [appointments.id] }),
 }));

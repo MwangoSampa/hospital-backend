@@ -2,6 +2,11 @@ import { sql } from 'drizzle-orm';
 import { db, pool } from '../../src/db/client';
 
 const TABLES = [
+  'patient_queue',
+  'triage_records',
+  'clinical_records',
+  'audit_logs',
+  'payment_requests',
   'notification_deliveries',
   'notifications',
   'lab_order_items',

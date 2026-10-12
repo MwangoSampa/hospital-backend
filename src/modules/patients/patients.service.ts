@@ -5,10 +5,11 @@ import { NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
 import { recordAuditLog } from '../auditLogs/auditLogs.service';
 import { decryptField, decryptOptionalField, encryptField, encryptOptionalField } from '../../lib/encryption';
+import { generateHealthCardPdf } from '../../lib/healthCard';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { ListPatientsQuery, UpdatePatientInput } from './patients.schema';
 
-const STAFF_WHO_VIEW_PATIENTS = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'] as const;
+const STAFF_WHO_VIEW_PATIENTS = ['ADMIN', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'] as const;
 
 function assertStaffCanViewPatients(actor: AuthenticatedUser): void {
   if (!STAFF_WHO_VIEW_PATIENTS.includes(actor.role as (typeof STAFF_WHO_VIEW_PATIENTS)[number])) {
@@ -60,7 +61,17 @@ export async function listPatients(
   const conditions = [];
   if (filters.search) {
     const term = `%${filters.search}%`;
-    conditions.push(or(like(users.firstName, term), like(users.lastName, term), like(users.email, term)));
+    // Name, email or phone - plus an exact patient ID, which is what the
+    // QR code on a patient's health card contains.
+    conditions.push(
+      or(
+        like(users.firstName, term),
+        like(users.lastName, term),
+        like(users.email, term),
+        like(users.phone, term),
+        eq(patientProfiles.id, filters.search),
+      ),
+    );
   }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -118,6 +129,51 @@ export async function getMyPatientProfile(actor: AuthenticatedUser) {
     throw new NotFoundError('Patient profile not found');
   }
   return getProfileRow(row.id);
+}
+
+/**
+ * Renders the patient's QR health card as a PDF. Access mirrors
+ * getPatientById - the patient themselves, or staff who can view
+ * patient records.
+ */
+export async function generateHealthCard(
+  id: string,
+  actor: AuthenticatedUser,
+): Promise<{ pdf: Buffer; fileName: string }> {
+  const [row] = await db
+    .select({
+      id: patientProfiles.id,
+      userId: patientProfiles.userId,
+      dateOfBirth: patientProfiles.dateOfBirth,
+      gender: patientProfiles.gender,
+      bloodGroup: patientProfiles.bloodGroup,
+      emergencyContactName: patientProfiles.emergencyContactName,
+      emergencyContactPhone: patientProfiles.emergencyContactPhone,
+      firstName: users.firstName,
+      lastName: users.lastName,
+    })
+    .from(patientProfiles)
+    .innerJoin(users, eq(patientProfiles.userId, users.id))
+    .where(eq(patientProfiles.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError('Patient not found');
+  }
+  assertCanAccessPatient(row.userId, actor);
+
+  const pdf = await generateHealthCardPdf({
+    patientId: row.id,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    dateOfBirth: decryptField(row.dateOfBirth),
+    gender: row.gender,
+    bloodGroup: row.bloodGroup,
+    emergencyContactName: row.emergencyContactName,
+    emergencyContactPhone: row.emergencyContactPhone,
+  });
+
+  return { pdf, fileName: `health-card-${row.id}.pdf` };
 }
 
 export async function updatePatient(

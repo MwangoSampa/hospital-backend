@@ -12,6 +12,9 @@ export const medications = mysqlTable('medications', {
   genericName: varchar('generic_name', { length: 200 }),
   dosageForm: varchar('dosage_form', { length: 100 }), // e.g. "tablet", "syrup"
   strength: varchar('strength', { length: 100 }), // e.g. "500mg"
+  category: varchar('category', { length: 100 }),
+  batchNumber: varchar('batch_number', { length: 100 }),
+  expiryDate: timestamp('expiry_date'),
   unitPrice: decimal('unit_price', { precision: 10, scale: 2 }).notNull(),
   stockQuantity: int('stock_quantity').notNull().default(0),
   reorderLevel: int('reorder_level').notNull().default(10),
@@ -46,5 +49,9 @@ export const prescriptionItems = mysqlTable('prescription_items', {
     .notNull()
     .references(() => medications.id),
   quantity: int('quantity').notNull(),
+  // How much of `quantity` the pharmacy has actually handed over so far.
+  // Less than `quantity` means the prescription was only partly dispensed
+  // (e.g. the pharmacy ran short) and the rest is still owed.
+  dispensedQuantity: int('dispensed_quantity').notNull().default(0),
   dosageInstructions: varchar('dosage_instructions', { length: 300 }),
 });

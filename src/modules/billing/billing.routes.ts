@@ -24,4 +24,9 @@ router.post(
 );
 router.patch('/:id/cancel', authorize('ADMIN', 'RECEPTIONIST'), billingController.cancelInvoice);
 
+// PDF receipt for a single payment - access control (patient who owns the
+// invoice, or reception/admin) is enforced inside the service, same as
+// GET /:id above.
+router.get('/:id/payments/:paymentId/receipt', billingController.downloadReceipt);
+
 export default router;

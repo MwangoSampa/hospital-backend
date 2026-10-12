@@ -48,7 +48,7 @@ export const listPrescriptions = asyncHandler(async (req: Request, res: Response
   const { page, limit, status, patientId } = req.query as unknown as {
     page: number;
     limit: number;
-    status?: 'PENDING' | 'DISPENSED' | 'CANCELLED';
+    status?: 'PENDING' | 'PROCESSING' | 'DISPENSED' | 'PARTIALLY_DISPENSED' | 'UNAVAILABLE' | 'CANCELLED';
     patientId?: string;
   };
   const result = await pharmacyService.listPrescriptions(req.user!, { page, limit }, { status, patientId });
@@ -61,7 +61,12 @@ export const getPrescription = asyncHandler(async (req: Request, res: Response) 
 });
 
 export const dispensePrescription = asyncHandler(async (req: Request, res: Response) => {
-  const prescription = await pharmacyService.dispensePrescription(idParam(req), req.user!);
+  const prescription = await pharmacyService.dispensePrescription(idParam(req), req.user!, req.body ?? {});
+  res.status(200).json({ data: prescription });
+});
+
+export const updatePrescriptionStatus = asyncHandler(async (req: Request, res: Response) => {
+  const prescription = await pharmacyService.updatePrescriptionStatus(idParam(req), req.user!, req.body);
   res.status(200).json({ data: prescription });
 });
 

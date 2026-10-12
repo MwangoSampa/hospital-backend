@@ -19,7 +19,7 @@ export const createStaffSchema = z
     firstName: z.string().min(1),
     lastName: z.string().min(1),
     phone: z.string().min(7),
-    role: z.enum(['DOCTOR', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
+    role: z.enum(['DOCTOR', 'NURSE', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
     specialty: z.string().optional(),
     licenseNumber: z.string().optional(),
     consultationFee: z.number().positive().optional(),
@@ -29,9 +29,25 @@ export const createStaffSchema = z
     path: ['specialty'],
   });
 
+// Maps the module the client selected to the backend roles that are allowed
+// to log in via that portal. Sent as an optional field so existing clients
+// without module selection still work.
+export const MODULE_ROLE_MAP = {
+  PATIENT:      ['PATIENT'],
+  DOCTOR:       ['DOCTOR'],
+  NURSE:        ['NURSE'],
+  ADMIN:        ['ADMIN'],
+  RECEPTIONIST: ['RECEPTIONIST'],
+  PHARMACY:     ['PHARMACIST'],
+  LABORATORY:   ['LAB_TECHNICIAN'],
+} as const;
+
+export type LoginModule = keyof typeof MODULE_ROLE_MAP;
+
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
+  module: z.enum(['PATIENT', 'DOCTOR', 'NURSE', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
 });
 
 export const changePasswordSchema = z.object({

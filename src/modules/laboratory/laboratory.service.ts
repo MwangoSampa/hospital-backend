@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { and, desc, eq, like, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { db } from '../../db/client';
 import { labTests, labOrders, labOrderItems, patientProfiles, doctorProfiles, users } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
@@ -13,6 +13,7 @@ import type {
   CreateLabOrderInput,
   RecordResultInput,
   ListLabOrdersQuery,
+  UpdateLabStatusInput,
 } from './laboratory.schema';
 
 const STAFF_WHO_MANAGE_LAB_TESTS = ['ADMIN', 'LAB_TECHNICIAN'] as const;
@@ -137,7 +138,15 @@ async function getLabOrderWithDetails(id: string) {
     .innerJoin(labTests, eq(labOrderItems.labTestId, labTests.id))
     .where(eq(labOrderItems.labOrderId, id));
 
-  return { ...order, patient: patientRow, doctor: doctorRow, items };
+  return {
+    ...order,
+    createdAt: order.orderedAt,
+    patient: patientRow,
+    doctor: doctorRow,
+    items,
+    // Convenience shape for the mobile app: one line per test.
+    tests: items.map((i) => ({ id: i.labTestId, name: i.labTestName, result: i.resultValue, notes: i.resultNotes })),
+  };
 }
 
 export async function createLabOrder(actor: AuthenticatedUser, input: CreateLabOrderInput) {
@@ -162,7 +171,7 @@ export async function createLabOrder(actor: AuthenticatedUser, input: CreateLabO
       doctorId: doctorProfile.id,
       appointmentId: input.appointmentId,
       notes: input.notes,
-      status: 'ORDERED',
+      status: 'REQUESTED',
     });
 
     await tx.insert(labOrderItems).values(
@@ -219,12 +228,66 @@ export async function listLabOrders(
     db.select({ count: sql<number>`count(*)` }).from(labOrders).where(whereClause),
   ]);
 
-  return { data: rows, meta: buildMeta(pagination, count) };
+  // Attach patient names and the tests on each order so the list is
+  // readable without opening every order.
+  const orderIds = rows.map((r) => r.id);
+  const patientIds = [...new Set(rows.map((r) => r.patientId))];
+  const [itemRows, patientRows] = await Promise.all([
+    orderIds.length
+      ? db
+          .select({
+            labOrderId: labOrderItems.labOrderId,
+            labTestId: labOrderItems.labTestId,
+            name: labTests.name,
+            resultValue: labOrderItems.resultValue,
+            resultNotes: labOrderItems.resultNotes,
+          })
+          .from(labOrderItems)
+          .innerJoin(labTests, eq(labOrderItems.labTestId, labTests.id))
+          .where(inArray(labOrderItems.labOrderId, orderIds))
+      : Promise.resolve([]),
+    patientIds.length
+      ? db
+          .select({ id: patientProfiles.id, firstName: users.firstName, lastName: users.lastName })
+          .from(patientProfiles)
+          .innerJoin(users, eq(patientProfiles.userId, users.id))
+          .where(inArray(patientProfiles.id, patientIds))
+      : Promise.resolve([]),
+  ]);
+
+  const data = rows.map((order) => {
+    const released = order.status === 'COMPLETED' || actor.role !== 'PATIENT';
+    const patient = patientRows.find((p) => p.id === order.patientId);
+    return {
+      ...order,
+      createdAt: order.orderedAt,
+      patient: patient ? { firstName: patient.firstName, lastName: patient.lastName } : undefined,
+      tests: itemRows
+        .filter((i) => i.labOrderId === order.id)
+        .map((i) => ({
+          id: i.labTestId,
+          name: i.name,
+          // Patients only see results once the lab has released the full order.
+          result: released ? i.resultValue : null,
+          notes: released ? i.resultNotes : null,
+        })),
+    };
+  });
+
+  return { data, meta: buildMeta(pagination, count) };
 }
 
 export async function getLabOrder(id: string, actor: AuthenticatedUser) {
   const details = await getLabOrderWithDetails(id);
   assertCanAccessLabOrder({ patientUserId: details.patient.userId, doctorUserId: details.doctor.userId }, actor);
+  if (actor.role === 'PATIENT' && details.status !== 'COMPLETED') {
+    // Partial results are not released to the patient until the lab signs off the whole order.
+    return {
+      ...details,
+      items: details.items.map((i) => ({ ...i, resultValue: null, resultNotes: null })),
+      tests: details.tests.map((t) => ({ ...t, result: null, notes: null })),
+    };
+  }
   return details;
 }
 
@@ -238,6 +301,13 @@ export async function recordResult(id: string, actor: AuthenticatedUser, input: 
     throw new BadRequestError(
       `Cannot record results on a lab order that is already ${details.status.toLowerCase()}`,
       'INVALID_STATUS',
+    );
+  }
+
+  if (details.status === 'REQUESTED') {
+    throw new BadRequestError(
+      'Collect the sample first - mark the order as "sample collected" before recording results',
+      'SAMPLE_NOT_COLLECTED',
     );
   }
 
@@ -262,12 +332,59 @@ export async function recordResult(id: string, actor: AuthenticatedUser, input: 
 
     await dispatchNotification({
       userId: updated.patient.userId,
-      type: 'GENERAL',
+      type: 'LAB_RESULT',
       title: 'Lab results ready',
-      message: 'Your lab results are ready to view.',
+      message: 'Your lab results are ready. Your doctor will review them with you.',
+    });
+    await dispatchNotification({
+      userId: updated.doctor.userId,
+      type: 'LAB_RESULT',
+      title: 'Lab results ready for review',
+      message: `Results are in for ${updated.patient.firstName} ${updated.patient.lastName}: ${updated.items
+        .map((i) => i.labTestName)
+        .join(', ')}.`,
     });
   } else {
     await db.update(labOrders).set({ status: 'IN_PROGRESS' }).where(eq(labOrders.id, id));
+  }
+
+  return getLabOrderWithDetails(id);
+}
+
+export async function updateLabOrderStatus(id: string, actor: AuthenticatedUser, input: UpdateLabStatusInput) {
+  if (actor.role !== 'LAB_TECHNICIAN' && actor.role !== 'ADMIN') {
+    throw new ForbiddenError('Only a lab technician or admin can update a lab order');
+  }
+  const details = await getLabOrderWithDetails(id);
+  if (details.status === input.status) return details;
+
+  const allowedFrom: Record<UpdateLabStatusInput['status'], string[]> = {
+    SAMPLE_COLLECTED: ['REQUESTED'],
+    IN_PROGRESS: ['SAMPLE_COLLECTED'],
+    COMPLETED: ['SAMPLE_COLLECTED', 'IN_PROGRESS'],
+  };
+  if (!allowedFrom[input.status].includes(details.status)) {
+    throw new BadRequestError(
+      `A lab order that is ${details.status.replace('_', ' ').toLowerCase()} cannot be moved to ${input.status
+        .replace('_', ' ')
+        .toLowerCase()}`,
+      'INVALID_STATUS',
+    );
+  }
+
+  if (input.status === 'COMPLETED') {
+    const missing = details.items.filter((i) => i.resultValue === null).map((i) => i.labTestName);
+    if (missing.length > 0) {
+      throw new BadRequestError(`Record results for every test first. Still missing: ${missing.join(', ')}`, 'RESULTS_MISSING');
+    }
+    await db
+      .update(labOrders)
+      .set({ status: 'COMPLETED', completedAt: new Date(), recordedByUserId: actor.id })
+      .where(eq(labOrders.id, id));
+  } else if (input.status === 'SAMPLE_COLLECTED') {
+    await db.update(labOrders).set({ status: 'SAMPLE_COLLECTED', sampleCollectedAt: new Date() }).where(eq(labOrders.id, id));
+  } else {
+    await db.update(labOrders).set({ status: input.status }).where(eq(labOrders.id, id));
   }
 
   return getLabOrderWithDetails(id);
