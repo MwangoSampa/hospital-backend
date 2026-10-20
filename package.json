@@ -1,7 +1,7 @@
 {
   "name": "hospital-backend",
   "version": "1.0.0",
-  "description": "Smart Hospital Information Management System - backend API",
+  "description": "Smart Hospital Information Management Application - backend API",
   "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
