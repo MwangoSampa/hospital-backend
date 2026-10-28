@@ -18,5 +18,12 @@ export const simulateCallbackSchema = z.object({
   reason: z.string().optional(),
 });
 
+// Simulator mode: the patient approves or declines in their app.
+export const confirmPaymentSchema = z.object({
+  approve: z.boolean(),
+  pin: z.string().regex(/^\d{4}$/, 'PIN must be 4 digits').optional(),
+});
+
+export type ConfirmPaymentInput = z.infer<typeof confirmPaymentSchema>;
 export type CreatePaymentRequestInput = z.infer<typeof createPaymentRequestSchema>;
 export type SimulateCallbackInput = z.infer<typeof simulateCallbackSchema>;

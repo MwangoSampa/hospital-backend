@@ -6,10 +6,19 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppE
 import { dispatchNotification } from '../notifications/notifications.service';
 import { sendSms } from '../../lib/sms';
 import { initiateMobileCheckout } from '../../lib/payments';
+import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import * as billingService from '../billing/billing.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import type { CreatePaymentRequestInput, SimulateCallbackInput } from './paymentRequests.schema';
+import type { ConfirmPaymentInput, CreatePaymentRequestInput, SimulateCallbackInput } from './paymentRequests.schema';
+
+const SIMULATED_PREFIX = 'SIM-';
+
+// Simulator mode is on whenever no Africa's Talking Payment Product is
+// configured (or PAYMENTS_SIMULATOR=true forces it on).
+function isSimulatorMode(): boolean {
+  return process.env.PAYMENTS_SIMULATOR === 'true' || !env.AFRICASTALKING_PAYMENT_PRODUCT_NAME;
+}
 
 const STAFF_WHO_INITIATE_PAYMENTS = ['ADMIN', 'RECEPTIONIST'] as const;
 
@@ -86,6 +95,24 @@ export async function createPaymentRequest(actor: AuthenticatedUser, input: Crea
     amount: input.amount.toFixed(2),
     status: 'PENDING',
   });
+
+  // Demo / simulator mode: no Africa's Talking Payments product is set up,
+  // so instead of calling the real gateway the prompt is shown inside the
+  // patient's own hospital app (Airtel/MTN-style PIN screen). The patient
+  // approves or declines there - see confirmSimulatedPayment() below.
+  if (isSimulatorMode()) {
+    await db
+      .update(paymentRequests)
+      .set({ checkoutRequestId: `${SIMULATED_PREFIX}${id}` })
+      .where(eq(paymentRequests.id, id));
+    await dispatchNotification({
+      userId: patientOwner.userId,
+      type: 'GENERAL',
+      title: `${providerLabel(input.provider)} payment request`,
+      message: `Open the app to approve a payment of K${input.amount.toFixed(2)} with your PIN.`,
+    });
+    return getPaymentRequestRow(id);
+  }
 
   const checkout = await initiateMobileCheckout({
     phoneNumber: input.phone,
@@ -235,6 +262,27 @@ export async function handlePaymentCallback(rawBody: unknown): Promise<void> {
 
   const status = rawStatus.toLowerCase() === 'success' ? 'SUCCESS' : 'FAILED';
   await resolvePaymentRequest(row, { status, reason: description ?? rawStatus });
+}
+
+/**
+ * Simulator mode only: the patient approves (with any 4-digit PIN) or
+ * declines the request from the PIN screen in their app. The PIN is only
+ * checked for format and never stored - this is a demo of the flow, not
+ * real money.
+ */
+export async function confirmSimulatedPayment(id: string, actor: AuthenticatedUser, input: ConfirmPaymentInput) {
+  const row = await getPaymentRequestRow(id);
+  const ownProfileId = await getOwnPatientProfileId(actor.id);
+  if (row.patientId !== ownProfileId) {
+    throw new ForbiddenError('You do not have access to this payment request');
+  }
+  if (!row.checkoutRequestId?.startsWith(SIMULATED_PREFIX)) {
+    throw new BadRequestError('This payment must be confirmed on your phone network prompt', 'NOT_SIMULATED');
+  }
+  if (!input.approve) {
+    return resolvePaymentRequest(row, { status: 'FAILED', reason: 'Declined by the patient' });
+  }
+  return resolvePaymentRequest(row, { status: 'SUCCESS' });
 }
 
 export async function simulateCallback(id: string, actor: AuthenticatedUser, input: SimulateCallbackInput) {

@@ -18,6 +18,11 @@ export const listPendingForMe = asyncHandler(async (req: Request, res: Response)
   res.status(200).json({ data: pending });
 });
 
+export const confirmPayment = asyncHandler(async (req: Request, res: Response) => {
+  const paymentRequest = await paymentRequestsService.confirmSimulatedPayment(idParam(req), req.user!, req.body);
+  res.status(200).json({ data: paymentRequest });
+});
+
 export const simulateCallback = asyncHandler(async (req: Request, res: Response) => {
   const paymentRequest = await paymentRequestsService.simulateCallback(idParam(req), req.user!, req.body);
   res.status(200).json({ data: paymentRequest });

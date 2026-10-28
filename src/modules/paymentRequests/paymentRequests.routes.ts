@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
-import { createPaymentRequestSchema, simulateCallbackSchema } from './paymentRequests.schema';
+import { confirmPaymentSchema, createPaymentRequestSchema, simulateCallbackSchema } from './paymentRequests.schema';
 import * as paymentRequestsController from './paymentRequests.controller';
 
 const router = Router();
@@ -29,6 +29,14 @@ router.post(
 router.get('/pending', authorize('PATIENT'), paymentRequestsController.listPendingForMe);
 
 router.get('/:id', paymentRequestsController.getPaymentRequest);
+
+// Simulator mode: the patient approves/declines from the PIN screen in the app.
+router.post(
+  '/:id/confirm',
+  authorize('PATIENT'),
+  validate({ body: confirmPaymentSchema }),
+  paymentRequestsController.confirmPayment,
+);
 
 // Admin-only manual override for testing/demoing without a public
 // callback URL configured yet - see paymentRequests.schema.ts.
