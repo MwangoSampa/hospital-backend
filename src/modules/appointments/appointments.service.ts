@@ -1,3 +1,4 @@
+import { defaultAvailability } from '../doctors/doctors.service';
 import { randomUUID } from 'crypto';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/mysql-core';
@@ -51,10 +52,16 @@ async function assertWithinAvailability(doctorId: string, scheduledAt: Date): Pr
   const mm = String(scheduledAt.getMinutes()).padStart(2, '0');
   const requestedTime = `${hh}:${mm}`;
 
-  const slots = await db
+  const allSlots = await db
     .select()
     .from(doctorAvailability)
-    .where(and(eq(doctorAvailability.doctorId, doctorId), eq(doctorAvailability.dayOfWeek, dayOfWeek)));
+    .where(eq(doctorAvailability.doctorId, doctorId));
+  // No hours saved yet -> use the default hours (see doctors.service).
+  const source: { dayOfWeek: number; startTime: string; endTime: string }[] =
+    allSlots.length > 0 ? allSlots : defaultAvailability(doctorId);
+  const slots = source.filter(
+    (slot) => slot.dayOfWeek === dayOfWeek,
+  );
 
   const fits = slots.some((slot) => requestedTime >= slot.startTime && requestedTime < slot.endTime);
   if (!fits) {
@@ -263,4 +270,4 @@ export async function completeAppointment(id: string, actor: AuthenticatedUser) 
 
   await db.update(appointments).set({ status: 'COMPLETED' }).where(eq(appointments.id, id));
   return getAppointmentRow(id);
-}
+}

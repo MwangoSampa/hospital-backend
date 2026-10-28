@@ -60,13 +60,15 @@ export async function listPatients(
 
   const conditions = [];
   if (filters.search) {
-    const term = `%${filters.search}%`;
+    const term = `%${filters.search.trim()}%`;
     // Name, email or phone - plus an exact patient ID, which is what the
     // QR code on a patient's health card contains.
     conditions.push(
       or(
         like(users.firstName, term),
         like(users.lastName, term),
+        // Full name typed in one go, e.g. "Mary Banda"
+        like(sql`CONCAT(${users.firstName}, ' ', ${users.lastName})`, term),
         like(users.email, term),
         like(users.phone, term),
         eq(patientProfiles.id, filters.search),

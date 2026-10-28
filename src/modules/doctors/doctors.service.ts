@@ -96,13 +96,33 @@ export async function updateDoctor(id: string, actor: AuthenticatedUser, input: 
   return getProfileRow(id);
 }
 
+// Doctors who haven't set their own working hours yet are treated as
+// available every day 08:00-17:00 in 30-minute slots, so patients can
+// always book them. As soon as a doctor saves their own hours, those win.
+export const DEFAULT_START_TIME = '08:00';
+export const DEFAULT_END_TIME = '17:00';
+export const DEFAULT_SLOT_MINUTES = 30;
+
+export function defaultAvailability(doctorId: string) {
+  return [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+    id: `default-${dayOfWeek}`,
+    doctorId,
+    dayOfWeek,
+    startTime: DEFAULT_START_TIME,
+    endTime: DEFAULT_END_TIME,
+    slotDurationMinutes: DEFAULT_SLOT_MINUTES,
+    isDefault: true,
+  }));
+}
+
 export async function getAvailability(doctorId: string) {
   await getProfileRow(doctorId); // throws NotFoundError if the doctor doesn't exist
-  return db
+  const rows = await db
     .select()
     .from(doctorAvailability)
     .where(eq(doctorAvailability.doctorId, doctorId))
     .orderBy(doctorAvailability.dayOfWeek);
+  return rows.length > 0 ? rows : defaultAvailability(doctorId);
 }
 
 export async function setAvailability(doctorId: string, actor: AuthenticatedUser, input: SetAvailabilityInput) {
@@ -124,4 +144,4 @@ export async function setAvailability(doctorId: string, actor: AuthenticatedUser
   });
 
   return getAvailability(doctorId);
-}
+}
