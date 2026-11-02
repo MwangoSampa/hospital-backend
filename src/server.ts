@@ -3,7 +3,6 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { checkDatabaseConnection, pool } from './db/client';
 import { ensureInitialAdmin } from './db/initAdmin';
-import { verifyEmailTransport } from './modules/notifications/email.service';
 import { scheduleReminderJob } from './modules/appointments/reminderJob';
 
 async function start(): Promise<void> {
@@ -11,8 +10,6 @@ async function start(): Promise<void> {
   logger.info('Database connection verified');
 
   await ensureInitialAdmin();
-
-  await verifyEmailTransport();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
