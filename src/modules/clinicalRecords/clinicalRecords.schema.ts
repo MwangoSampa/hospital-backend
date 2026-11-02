@@ -14,8 +14,6 @@ export const createClinicalRecordSchema = z.object({
   // Accepts both names: the mobile app sends followUpAt.
   followUpAt: isoDate.optional(),
   followUpDate: isoDate.optional(),
-  // Staff-only note, never shown to the patient.
-  internalNote: z.string().trim().max(4000).optional(),
 });
 
 export type CreateClinicalRecordInput = z.infer<typeof createClinicalRecordSchema>;

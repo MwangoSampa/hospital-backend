@@ -71,7 +71,6 @@ export async function createClinicalRecord(actor: AuthenticatedUser, input: Crea
     consultationNotes: input.consultationNotes,
     allergies: input.allergies,
     relevantMedicalHistory: input.relevantMedicalHistory,
-    internalNote: input.internalNote,
     followUpDate: followUpDate ?? null,
   });
 
@@ -96,8 +95,7 @@ export async function getClinicalRecord(actor: AuthenticatedUser, id: string) {
   if (actor.role === 'PATIENT') {
     const ownId = await getOwnPatientProfileId(actor);
     if (row.patientId !== ownId) throw new ForbiddenError('You can only view your own medical records');
-    const { internalNote: _hidden, ...patientSafe } = row;
-    return patientSafe;
+    return row;
   }
   // Nurses read the chart to care for the patient; only doctors write it.
   if (actor.role !== 'DOCTOR' && actor.role !== 'NURSE' && actor.role !== 'ADMIN') {
@@ -120,7 +118,6 @@ export interface TimelineEntry {
   medication?: string;
   allergies?: string[];
   followUpAt?: string | null;
-  internalNote?: string;
   patientVisible: boolean;
   createdAt: Date;
 }
@@ -128,8 +125,8 @@ export interface TimelineEntry {
 /**
  * Everything clinically relevant about one patient, newest first:
  * consultations, triage vitals, prescriptions and lab results.
- * Patients get a filtered view (no staff-only notes, lab results only once
- * the lab has released them).
+ * Patients get a filtered view (lab results only once the lab has
+ * released them).
  */
 export async function getPatientTimeline(actor: AuthenticatedUser, requestedPatientId?: string, ipAddress?: string) {
   let patientId: string;
@@ -167,7 +164,6 @@ export async function getPatientTimeline(actor: AuthenticatedUser, requestedPati
       treatmentPlan: record.treatmentPlan ?? undefined,
       allergies: record.allergies ? record.allergies.split(',').map((a) => a.trim()).filter(Boolean) : undefined,
       followUpAt: record.followUpDate,
-      internalNote: patientView ? undefined : (record.internalNote ?? undefined),
       patientVisible: true,
       createdAt: record.createdAt,
     });
