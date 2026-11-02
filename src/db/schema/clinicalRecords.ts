@@ -5,8 +5,7 @@ import { doctorProfiles } from './doctors';
 import { appointments } from './appointments';
 
 /**
- * A doctor's consultation note. `internalNote` is for clinical staff only
- * and is never returned to the patient.
+ * A doctor's consultation note. Everything here is visible to the patient.
  */
 export const clinicalRecords = mysqlTable('clinical_records', {
   id: idColumn(),
@@ -25,7 +24,6 @@ export const clinicalRecords = mysqlTable('clinical_records', {
   treatmentPlan: text('treatment_plan'),
   allergies: text('allergies'),
   relevantMedicalHistory: text('relevant_medical_history'),
-  internalNote: text('internal_note'),
   followUpDate: date('follow_up_date', { mode: 'string' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow().onUpdateNow(),
