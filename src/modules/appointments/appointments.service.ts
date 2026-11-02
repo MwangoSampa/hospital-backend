@@ -220,7 +220,34 @@ export async function listAppointments(
     db.select({ count: sql<number>`count(*)` }).from(appointments).where(whereClause),
   ]);
 
-  return { data: rows, meta: buildMeta(pagination, count) };
+  return { data: await withNames(rows), meta: buildMeta(pagination, count) };
+}
+
+// Adds the patient's and doctor's names to each appointment so screens
+// can show "Mwango Sampa with Dr. Mwila" without a second request.
+async function withNames<T extends { patientId: string; doctorId: string }>(rows: T[]) {
+  if (rows.length === 0) return [];
+  const [patientRows, doctorRows] = await Promise.all([
+    db
+      .select({ id: patientProfiles.id, firstName: patientUser.firstName, lastName: patientUser.lastName })
+      .from(patientProfiles)
+      .innerJoin(patientUser, eq(patientProfiles.userId, patientUser.id))
+      .where(inArray(patientProfiles.id, [...new Set(rows.map((r) => r.patientId))])),
+    db
+      .select({ id: doctorProfiles.id, firstName: doctorUser.firstName, lastName: doctorUser.lastName })
+      .from(doctorProfiles)
+      .innerJoin(doctorUser, eq(doctorProfiles.userId, doctorUser.id))
+      .where(inArray(doctorProfiles.id, [...new Set(rows.map((r) => r.doctorId))])),
+  ]);
+  return rows.map((row) => {
+    const patient = patientRows.find((p) => p.id === row.patientId);
+    const doctor = doctorRows.find((d) => d.id === row.doctorId);
+    return {
+      ...row,
+      patientName: patient ? `${patient.firstName} ${patient.lastName}` : null,
+      doctorName: doctor ? `${doctor.firstName} ${doctor.lastName}` : null,
+    };
+  });
 }
 
 export async function cancelAppointment(id: string, actor: AuthenticatedUser, input: CancelAppointmentInput) {
@@ -270,4 +297,4 @@ export async function completeAppointment(id: string, actor: AuthenticatedUser) 
 
   await db.update(appointments).set({ status: 'COMPLETED' }).where(eq(appointments.id, id));
   return getAppointmentRow(id);
-}
+}
