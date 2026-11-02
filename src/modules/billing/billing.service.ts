@@ -79,12 +79,6 @@ export async function createInvoice(actor: AuthenticatedUser, input: CreateInvoi
     type: 'GENERAL',
     title: 'New invoice issued',
     message: `An invoice for ${totalAmount.toFixed(2)} has been issued to your account.`,
-    email: {
-      to: patientOwner.email,
-      subject: 'New invoice from your hospital visit',
-      html: `<p>Hi ${patientOwner.firstName},</p><p>An invoice totaling <strong>${totalAmount.toFixed(2)}</strong> has been issued. You can view the breakdown and pay from your patient portal.</p>`,
-      text: `Hi ${patientOwner.firstName}, an invoice totaling ${totalAmount.toFixed(2)} has been issued to your account.`,
-    },
   });
 
   return getInvoiceWithItems(invoiceId);
