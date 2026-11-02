@@ -45,15 +45,17 @@ const envSchema = z.object({
   // Left unset in local dev, the QR code just encodes the receipt's raw
   // details instead of a scannable link - still useful, just not clickable.
   APP_BASE_URL: z.string().url().optional(),
-  // Powers the patient-facing chat assistant (src/modules/chatbot). Get a
-  // key from console.anthropic.com. Left unset, the assistant just tells
-  // the patient it isn't set up yet instead of crashing the server (same
-  // graceful-degrade pattern as the Africa's Talking integration above).
-  ANTHROPIC_API_KEY: z.string().optional(),
-  // Check https://docs.claude.com/en/docs/about-claude/models for the
-  // current recommended small/fast model if this one is ever retired -
-  // a chat FAQ assistant doesn't need a large model.
-  ANTHROPIC_MODEL: z.string().default('claude-haiku-4-5'),
+  // Powers the patient-facing chat assistant (src/modules/chatbot) and the
+  // doctor/lab decision support (src/modules/ai) via Google Gemini. Get a
+  // key from https://aistudio.google.com/apikey. Left unset, the assistant
+  // just tells the patient it isn't set up yet instead of crashing the
+  // server (same graceful-degrade pattern as the Africa's Talking
+  // integration above).
+  GEMINI_API_KEY: z.string().optional(),
+  // Check https://ai.google.dev/gemini-api/docs/models for the current
+  // recommended fast model if this one is ever retired - a chat FAQ
+  // assistant doesn't need a large model.
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   // First-run ADMIN account (src/db/initAdmin.ts). Only used when the
   // database has no ADMIN yet. There is deliberately NO default password:
   // a hospital system must never ship with a publicly known admin login.
