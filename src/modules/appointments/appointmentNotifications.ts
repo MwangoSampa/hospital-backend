@@ -34,12 +34,6 @@ export async function notifyAppointmentBooked(appointment: AppointmentForNotific
     type: 'APPOINTMENT_CONFIRMED',
     title: 'Appointment booked',
     message: `Your appointment with Dr. ${appointment.doctorLastName} is confirmed for ${when}.`,
-    email: {
-      to: appointment.patientEmail,
-      subject: 'Your appointment is confirmed',
-      html: `<p>Hi ${appointment.patientFirstName},</p><p>Your appointment with <strong>Dr. ${appointment.doctorFirstName} ${appointment.doctorLastName}</strong> is confirmed for <strong>${when}</strong>.</p><p>See you then!</p>`,
-      text: `Hi ${appointment.patientFirstName}, your appointment with Dr. ${appointment.doctorFirstName} ${appointment.doctorLastName} is confirmed for ${when}.`,
-    },
   });
 
   await dispatchNotification({
@@ -63,12 +57,6 @@ export async function notifyAppointmentCancelled(
     type: 'APPOINTMENT_CANCELLED',
     title: 'Appointment cancelled',
     message: `Your appointment scheduled for ${when} has been cancelled.${reasonText}`,
-    email: {
-      to: appointment.patientEmail,
-      subject: 'Your appointment has been cancelled',
-      html: `<p>Hi ${appointment.patientFirstName},</p><p>Your appointment with Dr. ${appointment.doctorLastName} scheduled for <strong>${when}</strong> has been cancelled.${reasonText}</p>`,
-      text: `Hi ${appointment.patientFirstName}, your appointment scheduled for ${when} has been cancelled.${reasonText}`,
-    },
   });
 
   if (cancelledByRole !== 'DOCTOR') {
