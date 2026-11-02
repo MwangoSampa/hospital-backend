@@ -52,12 +52,6 @@ async function sendDueReminders(): Promise<void> {
       type: 'APPOINTMENT_REMINDER',
       title: 'Upcoming appointment reminder',
       message: `Reminder: you have an appointment with Dr. ${appt.doctorLastName} on ${when}.`,
-      email: {
-        to: appt.patientEmail,
-        subject: 'Appointment reminder',
-        html: `<p>Hi ${appt.patientFirstName},</p><p>This is a reminder that you have an appointment with <strong>Dr. ${appt.doctorFirstName} ${appt.doctorLastName}</strong> on <strong>${when}</strong>.</p>`,
-        text: `Hi ${appt.patientFirstName}, reminder: you have an appointment with Dr. ${appt.doctorFirstName} ${appt.doctorLastName} on ${when}.`,
-      },
     });
   }
 
