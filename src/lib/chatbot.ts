@@ -1,24 +1,21 @@
 // src/lib/chatbot.ts
 //
-// Thin wrapper around the Anthropic API that powers the patient-facing
-// chat assistant (src/modules/chatbot). Scoped deliberately narrow: this
+// Powers the patient-facing chat assistant (src/modules/chatbot) using
+// Google Gemini (see lib/gemini.ts). Scoped deliberately narrow: this
 // is a navigation/FAQ helper, not a diagnostic tool. It explains how to
 // use the app and answers general, non-diagnostic health questions with
 // a "see a doctor" pointer for anything specific to the patient - it
 // never has access to a patient's actual records (no tool use is wired
 // up here), so it must never pretend otherwise.
 //
-// If ANTHROPIC_API_KEY isn't set, getChatbotReply() returns a friendly
+// If GEMINI_API_KEY isn't set, getChatbotReply() returns a friendly
 // "not set up yet" message instead of crashing - same graceful-degrade
 // pattern as lib/sms.ts and lib/payments.ts elsewhere in this codebase.
 
-import Anthropic from '@anthropic-ai/sdk';
-import { env } from '../config/env';
+import { generateGeminiText, isGeminiConfigured } from './gemini';
 
-const anthropic = env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }) : null;
-
-if (!anthropic) {
-  console.warn('[chatbot] ANTHROPIC_API_KEY not set — the patient chat assistant is disabled.');
+if (!isGeminiConfigured()) {
+  console.warn('[chatbot] GEMINI_API_KEY not set — the patient chat assistant is disabled.');
 }
 
 export interface ChatbotTurn {
@@ -40,7 +37,7 @@ What you must never do:
 Style: keep replies short and conversational - this is a small chat bubble on a phone screen, not an essay. Plain language, no medical jargon dumps. If the conversation drifts somewhere you shouldn't go, gently redirect rather than lecturing at length.`;
 
 export async function getChatbotReply(history: ChatbotTurn[], newMessage: string): Promise<string> {
-  if (!anthropic) {
+  if (!isGeminiConfigured()) {
     return "The chat assistant isn't set up yet - please ask hospital staff for help in the meantime.";
   }
 
@@ -49,19 +46,16 @@ export async function getChatbotReply(history: ChatbotTurn[], newMessage: string
   const recentHistory = history.slice(-12);
 
   try {
-    const response = await anthropic.messages.create({
-      model: env.ANTHROPIC_MODEL,
-      max_tokens: 400,
+    const text = await generateGeminiText({
       system: SYSTEM_PROMPT,
       messages: [...recentHistory, { role: 'user', content: newMessage }],
+      // Generous limit: newer Gemini models spend part of it on internal
+      // "thinking" before writing the (short) visible reply.
+      maxOutputTokens: 2048,
     });
-
-    const textBlock = response.content.find((block) => block.type === 'text');
-    return textBlock && 'text' in textBlock
-      ? textBlock.text
-      : "Sorry, I didn't quite catch that - could you try asking again?";
+    return text || "Sorry, I didn't quite catch that - could you try asking again?";
   } catch (error) {
-    console.error('[chatbot] Anthropic API call failed', error);
+    console.error('[chatbot] Gemini API call failed', error);
     return "Sorry, I'm having trouble responding right now - please try again in a moment.";
   }
 }
