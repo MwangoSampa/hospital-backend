@@ -18,11 +18,6 @@ const envSchema = z.object({
     .refine((value) => Buffer.from(value, 'base64').length === 32, {
       message: 'ENCRYPTION_KEY must be a base64-encoded 32-byte (256-bit) key',
     }),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().optional(),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASSWORD: z.string().optional(),
-  SMTP_FROM: z.string().optional(),
   CLIENT_URL: z.string().default('http://localhost:3000'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(100),
