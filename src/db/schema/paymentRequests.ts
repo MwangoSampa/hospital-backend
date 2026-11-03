@@ -1,3 +1,7 @@
+// Not used by this (research) version of the app. The table stays in the
+// schema because the database is shared with the full version
+// (hospital-backend-full), whose mobile money PIN demo stores its requests
+// here; leaving it out would let a schema push drop that data.
 import { mysqlTable, varchar, decimal, timestamp, mysqlEnum, index } from 'drizzle-orm/mysql-core';
 import { idColumn, refColumn } from './columns';
 import { mobileMoneyProviderValues, paymentRequestStatusValues } from './enums';
