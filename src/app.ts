@@ -26,6 +26,7 @@ import triageRoutes from './modules/triage/triage.routes';
 import queueRoutes from './modules/queue/queue.routes';
 import clinicalRecordsRoutes, { timelineRouter } from './modules/clinicalRecords/clinicalRecords.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
+import verifyRoutes from './modules/verify/verify.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -84,6 +85,9 @@ export function createApp(): Express {
   apiV1.use('/analytics', analyticsRoutes);
 
   app.use('/api/v1', apiV1);
+
+  // Public pages opened by scanning a health card or receipt QR code.
+  app.use(verifyRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
