@@ -19,7 +19,3 @@ export const updateStatus = asyncHandler(async (req: Request, res: Response) => 
   res.status(200).json({ data: entry });
 });
 
-export const getMyQueueStatus = asyncHandler(async (req: Request, res: Response) => {
-  const status = await queueService.getMyQueueStatus(req.user!);
-  res.status(200).json({ data: status });
-});

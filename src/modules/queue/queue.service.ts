@@ -10,7 +10,6 @@ import {
   users,
 } from '../../db/schema';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/AppError';
-import { dispatchNotification } from '../notifications/notifications.service';
 import { recordAuditLog } from '../auditLogs/auditLogs.service';
 import type { AuthenticatedUser, UserRole } from '../auth/auth.types';
 import { priorityRank } from '../triage/triagePriority';
@@ -24,14 +23,14 @@ const ACTIVE_STATUSES: QueueStatus[] = ['WAITING', 'CALLED', 'IN_CONSULTATION'];
  */
 const TRANSITIONS: Record<QueueStatus, Partial<Record<QueueStatus, UserRole[]>>> = {
   WAITING: {
-    CALLED: ['DOCTOR', 'NURSE', 'RECEPTIONIST', 'ADMIN'],
-    CANCELLED: ['NURSE', 'RECEPTIONIST', 'ADMIN'],
+    CALLED: ['DOCTOR', 'RECEPTIONIST', 'ADMIN'],
+    CANCELLED: ['RECEPTIONIST', 'ADMIN'],
   },
   CALLED: {
     // Only a doctor actually starts a consultation.
     IN_CONSULTATION: ['DOCTOR', 'ADMIN'],
-    WAITING: ['DOCTOR', 'NURSE', 'RECEPTIONIST', 'ADMIN'], // patient didn't show up yet - put back in line
-    CANCELLED: ['NURSE', 'RECEPTIONIST', 'ADMIN'],
+    WAITING: ['DOCTOR', 'RECEPTIONIST', 'ADMIN'], // patient didn't show up yet - put back in line
+    CANCELLED: ['RECEPTIONIST', 'ADMIN'],
   },
   IN_CONSULTATION: {
     COMPLETED: ['DOCTOR', 'ADMIN'],
@@ -202,12 +201,6 @@ export async function addToQueue(actor: AuthenticatedUser, input: AddToQueueInpu
   const entry = toQueueEntry(row);
 
   await recordAuditLog({ actor, action: 'CREATE', entityType: 'QUEUE_ENTRY', entityId: id });
-  await dispatchNotification({
-    userId: row.patientUserId,
-    type: 'WORKFLOW_UPDATE',
-    title: 'You are in the queue',
-    message: `Your queue number is ${entry.queueNumber}. Please wait to be called - urgent cases are seen first.`,
-  });
 
   return entry;
 }
@@ -241,37 +234,7 @@ export async function updateQueueStatus(actor: AuthenticatedUser, id: string, st
   await db.update(patientQueue).set(update).where(eq(patientQueue.id, id));
   await recordAuditLog({ actor, action: 'UPDATE', entityType: 'QUEUE_ENTRY', entityId: id, metadata: { from: row.status, to: status } });
 
-  if (status === 'CALLED') {
-    await dispatchNotification({
-      userId: row.patientUserId,
-      type: 'WORKFLOW_UPDATE',
-      title: 'It is your turn',
-      message: `Queue number ${row.queueNumber}: please proceed to the consultation room now.`,
-    });
-  }
-
   return toQueueEntry(await getQueueEntryRow(id));
 }
 
 /** A patient checking their own place in line. */
-export async function getMyQueueStatus(actor: AuthenticatedUser) {
-  const [profile] = await db
-    .select({ id: patientProfiles.id })
-    .from(patientProfiles)
-    .where(eq(patientProfiles.userId, actor.id))
-    .limit(1);
-  if (!profile) throw new NotFoundError('Patient profile not found');
-
-  const queue = await listQueue({ includeFinished: false });
-  const index = queue.findIndex((entry) => entry.patientId === profile.id);
-  if (index === -1) return null;
-  const mine = queue[index];
-  const peopleAhead = queue.slice(0, index).filter((e) => e.status === 'WAITING').length;
-  return {
-    queueNumber: mine.queueNumber,
-    status: mine.status,
-    priority: mine.priority,
-    peopleAhead: mine.status === 'WAITING' ? peopleAhead : 0,
-    waitingTimeMinutes: mine.waitingTimeMinutes,
-  };
-}
