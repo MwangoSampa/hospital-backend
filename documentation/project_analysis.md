@@ -60,7 +60,7 @@ The backend uses Express 5 routing organized under the `/api/v1` namespace in [`
 | **Laboratory** | `/api/v1/laboratory` | `GET`, `POST`, `PATCH` | Test request creation, result input, status tracking |
 | **Notifications** | `/api/v1/notifications` | `GET`, `PATCH` | Reading alerts, marking notifications as read |
 | **Reports** | `/api/v1/reports` | `GET` | System analytics and summary metrics |
-| **Payment Requests** | `/api/v1/payment-requests` | `GET`, `POST`, `PATCH` | Generating digital payment requests & processing webhooks |
+| **Payment Requests** | `/api/v1/payment-requests` | `GET`, `POST` | Mobile money requests the patient approves with a PIN in the app |
 
 ---
 

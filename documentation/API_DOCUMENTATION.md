@@ -129,7 +129,9 @@ Both return `data.response`, a mandatory clinician-review `data.disclaimer`, and
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/payment-requests` | Create digital payment request | `ADMIN`, `RECEPTIONIST` |
 | `GET` | `/api/v1/payment-requests/pending` | Fetch pending requests for patient | `PATIENT` |
-| `PATCH` | `/api/v1/payment-requests/:id/respond` | Approve / decline payment | `PATIENT` |
+| `GET` | `/api/v1/payment-requests/:id` | View one payment request | `ADMIN`, `RECEPTIONIST`, own `PATIENT` |
+| `POST` | `/api/v1/payment-requests/:id/confirm` | Patient approves (PIN) or cancels in the app | `PATIENT` |
+| `POST` | `/api/v1/payment-requests/:id/resolve` | Settle a stuck pending request by hand | `ADMIN` |
 
 ---
 
