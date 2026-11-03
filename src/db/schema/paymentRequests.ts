@@ -22,13 +22,11 @@ export const paymentRequests = mysqlTable(
     provider: mysqlEnum('provider', mobileMoneyProviderValues).notNull(),
     amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
     status: mysqlEnum('status', paymentRequestStatusValues).notNull().default('PENDING'),
-    // Africa's Talking's transactionId for the mobile checkout request
-    // (format "ATPid_..."). Null until the checkout call succeeds; this is
-    // how the payment callback webhook finds its way back to this row.
+    // Payment reference. Not set for new requests (the patient approves
+    // in the app); older rows may hold a value, so the column stays.
     checkoutRequestId: varchar('checkout_request_id', { length: 100 }),
-    // Set when status becomes FAILED - either the checkout call itself was
-    // rejected, or the callback reported a failure (insufficient balance,
-    // user cancelled, etc). Africa's Talking's own description, verbatim.
+    // Set when status becomes FAILED, e.g. the patient tapped Cancel or
+    // an admin marked a stuck request as failed.
     failureReason: varchar('failure_reason', { length: 255 }),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     respondedAt: timestamp('responded_at'),
