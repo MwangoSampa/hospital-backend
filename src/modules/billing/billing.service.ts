@@ -145,7 +145,7 @@ export async function listInvoices(
  * the payment row, updating the invoice's amountPaid/status, and
  * notifying the patient once it's fully paid. Pulled out on its own so
  * it can be reused by the payment-requests module (mobile money
- * simulation), where the person confirming the payment is the PATIENT,
+ * approved in the patient's app), where the person confirming the payment is the PATIENT,
  * not the staff member who is credited as having "received" it.
  */
 export async function applyPaymentToInvoice(
