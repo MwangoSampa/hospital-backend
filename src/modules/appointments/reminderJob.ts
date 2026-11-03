@@ -11,7 +11,6 @@ const REMINDER_LEAD_TIME_MS = 24 * 60 * 60 * 1000; // remind 24 hours ahead
 const CHECK_INTERVAL_MINUTES = 15;
 
 const patientUser = alias(users, 'reminder_patient_user');
-const doctorUser = alias(users, 'reminder_doctor_user');
 
 async function sendDueReminders(): Promise<void> {
   const windowStart = new Date(Date.now() + REMINDER_LEAD_TIME_MS);
@@ -21,17 +20,14 @@ async function sendDueReminders(): Promise<void> {
     .select({
       id: appointments.id,
       scheduledAt: appointments.scheduledAt,
-      patientUserId: patientProfiles.userId,
+      doctorUserId: doctorProfiles.userId,
       patientFirstName: patientUser.firstName,
-      patientEmail: patientUser.email,
-      doctorFirstName: doctorUser.firstName,
-      doctorLastName: doctorUser.lastName,
+      patientLastName: patientUser.lastName,
     })
     .from(appointments)
     .innerJoin(patientProfiles, eq(appointments.patientId, patientProfiles.id))
     .innerJoin(patientUser, eq(patientProfiles.userId, patientUser.id))
     .innerJoin(doctorProfiles, eq(appointments.doctorId, doctorProfiles.id))
-    .innerJoin(doctorUser, eq(doctorProfiles.userId, doctorUser.id))
     .where(
       and(
         inArray(appointments.status, BLOCKING_STATUSES),
@@ -48,10 +44,10 @@ async function sendDueReminders(): Promise<void> {
     });
 
     await dispatchNotification({
-      userId: appt.patientUserId,
+      userId: appt.doctorUserId,
       type: 'APPOINTMENT_REMINDER',
       title: 'Upcoming appointment reminder',
-      message: `Reminder: you have an appointment with Dr. ${appt.doctorLastName} on ${when}.`,
+      message: `Reminder: ${appt.patientFirstName} ${appt.patientLastName} is booked to see you on ${when}.`,
     });
   }
 

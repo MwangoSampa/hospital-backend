@@ -17,22 +17,21 @@ export const BLOCKING_STATUSES = ['SCHEDULED', 'CONFIRMED', 'COMPLETED'] as cons
 const STAFF_WITH_FULL_ACCESS = ['ADMIN', 'RECEPTIONIST'] as const;
 
 function assertCanAccess(
-  appointment: { patientUserId: string; doctorUserId: string },
+  appointment: { doctorUserId: string },
   actor: AuthenticatedUser,
 ): void {
   if (STAFF_WITH_FULL_ACCESS.includes(actor.role as (typeof STAFF_WITH_FULL_ACCESS)[number])) return;
-  if (actor.role === 'PATIENT' && actor.id === appointment.patientUserId) return;
   if (actor.role === 'DOCTOR' && actor.id === appointment.doctorUserId) return;
   throw new ForbiddenError('You do not have access to this appointment');
 }
 
-async function getPatientProfile(userId: string) {
+async function getPatientProfile(id: string) {
   const [row] = await db
-    .select({ id: patientProfiles.id, userId: patientProfiles.userId })
+    .select({ id: patientProfiles.id })
     .from(patientProfiles)
-    .where(eq(patientProfiles.userId, userId))
+    .where(eq(patientProfiles.id, id))
     .limit(1);
-  if (!row) throw new NotFoundError('Patient profile not found');
+  if (!row) throw new NotFoundError('Patient not found');
   return row;
 }
 
@@ -143,11 +142,11 @@ export async function getAppointmentRow(id: string) {
 }
 
 export async function bookAppointment(actor: AuthenticatedUser, input: BookAppointmentInput) {
-  if (actor.role !== 'PATIENT') {
-    throw new ForbiddenError('Only patients can book their own appointments');
+  if (!STAFF_WITH_FULL_ACCESS.includes(actor.role as (typeof STAFF_WITH_FULL_ACCESS)[number])) {
+    throw new ForbiddenError('Only reception or admin staff can book appointments');
   }
 
-  const patient = await getPatientProfile(actor.id);
+  const patient = await getPatientProfile(input.patientId);
   const doctor = await getDoctorProfile(input.doctorId);
 
   const scheduledAt = new Date(input.scheduledAt);
@@ -187,10 +186,7 @@ export async function listAppointments(
 ) {
   const conditions = [];
 
-  if (actor.role === 'PATIENT') {
-    const patient = await getPatientProfile(actor.id);
-    conditions.push(eq(appointments.patientId, patient.id));
-  } else if (actor.role === 'DOCTOR') {
+  if (actor.role === 'DOCTOR') {
     const [doctorRow] = await db
       .select({ id: doctorProfiles.id })
       .from(doctorProfiles)

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { appointmentStatusValues } from '../../db/schema/enums';
 
 export const bookAppointmentSchema = z.object({
+  patientId: z.string().uuid(),
   doctorId: z.string().uuid(),
   scheduledAt: z.string().datetime({ message: 'scheduledAt must be an ISO 8601 datetime' }),
   durationMinutes: z.number().int().positive().max(240).default(30),

@@ -5,14 +5,11 @@ interface AppointmentForNotification {
   id: string;
   scheduledAt: Date;
   durationMinutes: number;
-  patientUserId: string;
   patientFirstName: string;
   patientLastName: string;
-  patientEmail: string;
   doctorUserId: string;
   doctorFirstName: string;
   doctorLastName: string;
-  doctorEmail: string;
 }
 
 function formatDateTime(date: Date): string {
@@ -30,17 +27,10 @@ export async function notifyAppointmentBooked(appointment: AppointmentForNotific
   const when = formatDateTime(appointment.scheduledAt);
 
   await dispatchNotification({
-    userId: appointment.patientUserId,
-    type: 'APPOINTMENT_CONFIRMED',
-    title: 'Appointment booked',
-    message: `Your appointment with Dr. ${appointment.doctorLastName} is confirmed for ${when}.`,
-  });
-
-  await dispatchNotification({
     userId: appointment.doctorUserId,
     type: 'APPOINTMENT_CONFIRMED',
     title: 'New appointment booked',
-    message: `${appointment.patientFirstName} ${appointment.patientLastName} booked an appointment for ${when}.`,
+    message: `${appointment.patientFirstName} ${appointment.patientLastName} has been booked in for ${when}.`,
   });
 }
 
@@ -52,19 +42,12 @@ export async function notifyAppointmentCancelled(
   const when = formatDateTime(appointment.scheduledAt);
   const reasonText = reason ? ` Reason given: "${reason}."` : '';
 
-  await dispatchNotification({
-    userId: appointment.patientUserId,
-    type: 'APPOINTMENT_CANCELLED',
-    title: 'Appointment cancelled',
-    message: `Your appointment scheduled for ${when} has been cancelled.${reasonText}`,
-  });
-
   if (cancelledByRole !== 'DOCTOR') {
     await dispatchNotification({
       userId: appointment.doctorUserId,
       type: 'APPOINTMENT_CANCELLED',
       title: 'Appointment cancelled',
-      message: `The appointment with ${appointment.patientFirstName} ${appointment.patientLastName} scheduled for ${when} was cancelled.`,
+      message: `The appointment with ${appointment.patientFirstName} ${appointment.patientLastName} scheduled for ${when} was cancelled.${reasonText}`,
     });
   }
 }
