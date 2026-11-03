@@ -11,7 +11,7 @@ All endpoints are organized logically under the `/api/v1` base route namespace u
 
 ### AI Clinical Assistance Module (`/api/v1/ai`)
 
-These endpoints are decision-support tools for authorized staff, not diagnostic or prescribing services. The server sends only the context supplied in the request to Gemini; do not include patient identifiers unless your privacy, consent, and data-processing controls allow it. Configure `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) in the server environment before use.
+These endpoints are decision-support tools for authorized staff, not diagnostic or prescribing services. The server sends only the context supplied in the request to Groq; do not include patient identifiers unless your privacy, consent, and data-processing controls allow it. Configure `GROQ_API_KEY` (and optionally `GROQ_MODEL`) in the server environment before use.
 
 | Method | Endpoint Path | Description | Access Level |
 | :--- | :--- | :--- | :--- |
@@ -22,7 +22,7 @@ These endpoints are decision-support tools for authorized staff, not diagnostic 
 
 `POST /ai/laboratory/interpret` body: `{ "results": [{ "testName": "Hemoglobin", "value": "10.2", "unit": "g/dL", "referenceRange": "12-16", "flag": "LOW" }], "clinicalContext": { "age": 32 } }`.
 
-Both return `data.response`, a mandatory clinician-review `data.disclaimer`, and the configured `data.model`. When no Gemini key is configured, they return `503 AI_NOT_CONFIGURED`.
+Both return `data.response`, a mandatory clinician-review `data.disclaimer`, and the configured `data.model`. When no AI key (GROQ_API_KEY) is configured, they return `503 AI_NOT_CONFIGURED`.
 
 ### 🔑 Authentication Module (`/api/v1/auth`)
 
