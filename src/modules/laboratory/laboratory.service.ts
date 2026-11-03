@@ -86,11 +86,10 @@ export async function updateLabTest(actor: AuthenticatedUser, id: string, input:
 // --- Lab orders ---
 
 function assertCanAccessLabOrder(
-  order: { patientUserId: string; doctorUserId: string },
+  order: { doctorUserId: string },
   actor: AuthenticatedUser,
 ): void {
   if (actor.role === 'ADMIN' || actor.role === 'LAB_TECHNICIAN') return;
-  if (actor.role === 'PATIENT' && actor.id === order.patientUserId) return;
   if (actor.role === 'DOCTOR' && actor.id === order.doctorUserId) return;
   throw new ForbiddenError('You do not have access to this lab order');
 }
@@ -193,15 +192,7 @@ export async function listLabOrders(
 ) {
   const conditions = [];
 
-  if (actor.role === 'PATIENT') {
-    const [profile] = await db
-      .select({ id: patientProfiles.id })
-      .from(patientProfiles)
-      .where(eq(patientProfiles.userId, actor.id))
-      .limit(1);
-    if (!profile) throw new NotFoundError('Patient profile not found');
-    conditions.push(eq(labOrders.patientId, profile.id));
-  } else if (actor.role === 'DOCTOR') {
+  if (actor.role === 'DOCTOR') {
     const [profile] = await db
       .select({ id: doctorProfiles.id })
       .from(doctorProfiles)
@@ -256,7 +247,6 @@ export async function listLabOrders(
   ]);
 
   const data = rows.map((order) => {
-    const released = order.status === 'COMPLETED' || actor.role !== 'PATIENT';
     const patient = patientRows.find((p) => p.id === order.patientId);
     return {
       ...order,
@@ -267,9 +257,8 @@ export async function listLabOrders(
         .map((i) => ({
           id: i.labTestId,
           name: i.name,
-          // Patients only see results once the lab has released the full order.
-          result: released ? i.resultValue : null,
-          notes: released ? i.resultNotes : null,
+          result: i.resultValue,
+          notes: i.resultNotes,
         })),
     };
   });
@@ -279,15 +268,7 @@ export async function listLabOrders(
 
 export async function getLabOrder(id: string, actor: AuthenticatedUser) {
   const details = await getLabOrderWithDetails(id);
-  assertCanAccessLabOrder({ patientUserId: details.patient.userId, doctorUserId: details.doctor.userId }, actor);
-  if (actor.role === 'PATIENT' && details.status !== 'COMPLETED') {
-    // Partial results are not released to the patient until the lab signs off the whole order.
-    return {
-      ...details,
-      items: details.items.map((i) => ({ ...i, resultValue: null, resultNotes: null })),
-      tests: details.tests.map((t) => ({ ...t, result: null, notes: null })),
-    };
-  }
+  assertCanAccessLabOrder({ doctorUserId: details.doctor.userId }, actor);
   return details;
 }
 
@@ -330,12 +311,6 @@ export async function recordResult(id: string, actor: AuthenticatedUser, input: 
       .set({ status: 'COMPLETED', completedAt: new Date(), recordedByUserId: actor.id })
       .where(eq(labOrders.id, id));
 
-    await dispatchNotification({
-      userId: updated.patient.userId,
-      type: 'LAB_RESULT',
-      title: 'Lab results ready',
-      message: 'Your lab results are ready. Your doctor will review them with you.',
-    });
     await dispatchNotification({
       userId: updated.doctor.userId,
       type: 'LAB_RESULT',
@@ -392,11 +367,7 @@ export async function updateLabOrderStatus(id: string, actor: AuthenticatedUser,
 
 export async function cancelLabOrder(id: string, actor: AuthenticatedUser) {
   const details = await getLabOrderWithDetails(id);
-  assertCanAccessLabOrder({ patientUserId: details.patient.userId, doctorUserId: details.doctor.userId }, actor);
-
-  if (actor.role === 'PATIENT') {
-    throw new ForbiddenError('Patients cannot cancel a lab order directly - contact your doctor');
-  }
+  assertCanAccessLabOrder({ doctorUserId: details.doctor.userId }, actor);
 
   if (details.status === 'COMPLETED' || details.status === 'CANCELLED') {
     throw new BadRequestError(`Cannot cancel a lab order that is already ${details.status.toLowerCase()}`, 'INVALID_STATUS');
