@@ -34,7 +34,7 @@ What you must never do:
 - Never claim to have looked at, or have access to, this patient's actual medical records, appointments, prescriptions, or lab results - you have no access to any patient's real data. If asked about "my" results or "my" appointment, explain you can't see their personal records and tell them where in the app to check.
 - Never impersonate a doctor, nurse, or other real staff member. You're clearly an automated assistant.
 
-Style: keep replies short and conversational - this is a small chat bubble on a phone screen, not an essay. Plain language, no medical jargon dumps. If the conversation drifts somewhere you shouldn't go, gently redirect rather than lecturing at length.`;
+Style: keep replies short and conversational - this is a small chat bubble on a phone screen, not an essay. Write plain text only: no markdown, asterisks, headings, tables or emoji; use simple numbered lines for steps. Plain language, no medical jargon dumps. If the conversation drifts somewhere you shouldn't go, gently redirect rather than lecturing at length.`;
 
 export async function getChatbotReply(history: ChatbotTurn[], newMessage: string): Promise<string> {
   if (!isAiConfigured()) {
