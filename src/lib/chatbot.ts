@@ -1,21 +1,21 @@
 // src/lib/chatbot.ts
 //
 // Powers the patient-facing chat assistant (src/modules/chatbot) using
-// Google Gemini (see lib/gemini.ts). Scoped deliberately narrow: this
+// Groq (see lib/groq.ts). Scoped deliberately narrow: this
 // is a navigation/FAQ helper, not a diagnostic tool. It explains how to
 // use the app and answers general, non-diagnostic health questions with
 // a "see a doctor" pointer for anything specific to the patient - it
 // never has access to a patient's actual records (no tool use is wired
 // up here), so it must never pretend otherwise.
 //
-// If GEMINI_API_KEY isn't set, getChatbotReply() returns a friendly
+// If GROQ_API_KEY isn't set, getChatbotReply() returns a friendly
 // "not set up yet" message instead of crashing - same graceful-degrade
 // pattern as lib/sms.ts and lib/payments.ts elsewhere in this codebase.
 
-import { generateGeminiText, isGeminiConfigured } from './gemini';
+import { generateAiText, isAiConfigured } from './groq';
 
-if (!isGeminiConfigured()) {
-  console.warn('[chatbot] GEMINI_API_KEY not set — the patient chat assistant is disabled.');
+if (!isAiConfigured()) {
+  console.warn('[chatbot] GROQ_API_KEY not set — the patient chat assistant is disabled.');
 }
 
 export interface ChatbotTurn {
@@ -37,7 +37,7 @@ What you must never do:
 Style: keep replies short and conversational - this is a small chat bubble on a phone screen, not an essay. Plain language, no medical jargon dumps. If the conversation drifts somewhere you shouldn't go, gently redirect rather than lecturing at length.`;
 
 export async function getChatbotReply(history: ChatbotTurn[], newMessage: string): Promise<string> {
-  if (!isGeminiConfigured()) {
+  if (!isAiConfigured()) {
     return "The chat assistant isn't set up yet - please ask hospital staff for help in the meantime.";
   }
 
@@ -46,16 +46,14 @@ export async function getChatbotReply(history: ChatbotTurn[], newMessage: string
   const recentHistory = history.slice(-12);
 
   try {
-    const text = await generateGeminiText({
+    const text = await generateAiText({
       system: SYSTEM_PROMPT,
       messages: [...recentHistory, { role: 'user', content: newMessage }],
-      // Generous limit: newer Gemini models spend part of it on internal
-      // "thinking" before writing the (short) visible reply.
-      maxOutputTokens: 2048,
+      maxOutputTokens: 400,
     });
     return text || "Sorry, I didn't quite catch that - could you try asking again?";
   } catch (error) {
-    console.error('[chatbot] Gemini API call failed', error);
+    console.error('[chatbot] AI provider call failed', error);
     return "Sorry, I'm having trouble responding right now - please try again in a moment.";
   }
 }
