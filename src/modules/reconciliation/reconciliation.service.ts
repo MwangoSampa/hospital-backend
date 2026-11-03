@@ -23,9 +23,8 @@ import type {
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
 
 // A mobile money request that's been sitting in PENDING for longer than
-// this is almost certainly abandoned (patient never entered their PIN,
-// or Africa's Talking's callback never arrived) rather than genuinely
-// still in flight - worth an admin's attention either way.
+// this is almost certainly abandoned (the patient never entered their
+// PIN) rather than genuinely still in flight - worth an admin's attention either way.
 const STUCK_PENDING_THRESHOLD_MS = 15 * 60 * 1000;
 
 function dateRange(range: ReconciliationRangeQuery): { from: Date; to: Date } {
