@@ -1,10 +1,9 @@
 import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/client';
-import { users, patientProfiles, doctorProfiles, refreshTokens } from '../../db/schema';
+import { users, doctorProfiles, refreshTokens } from '../../db/schema';
 import { ConflictError, UnauthorizedError, NotFoundError, BadRequestError } from '../../utils/AppError';
 import { hashPassword, comparePassword } from './password.service';
-import { encryptField, encryptOptionalField } from '../../lib/encryption';
 import {
   signAccessToken,
   generateRefreshToken,
@@ -12,7 +11,7 @@ import {
   getRefreshTokenExpiry,
 } from './token.service';
 import type { AuthenticatedUser, UserRole } from './auth.types';
-import type { RegisterPatientInput, CreateStaffInput, LoginInput, ChangePasswordInput } from './auth.schema';
+import type { CreateStaffInput, LoginInput, ChangePasswordInput } from './auth.schema';
 import { MODULE_ROLE_MAP } from './auth.schema';
 
 interface SessionResult {
@@ -44,38 +43,6 @@ async function issueSession(user: { id: string; email: string; firstName?: strin
   });
 
   return { user: authenticatedUser, accessToken, refreshToken };
-}
-
-export async function registerPatient(input: RegisterPatientInput): Promise<SessionResult> {
-  const existing = await findUserByEmail(input.email);
-  if (existing) {
-    throw new ConflictError('An account with this email already exists');
-  }
-
-  const userId = randomUUID();
-  const passwordHash = await hashPassword(input.password);
-
-  await db.transaction(async (tx) => {
-    await tx.insert(users).values({
-      id: userId,
-      email: input.email,
-      passwordHash,
-      firstName: input.firstName,
-      lastName: input.lastName,
-      phone: input.phone,
-      role: 'PATIENT',
-    });
-
-    await tx.insert(patientProfiles).values({
-      id: randomUUID(),
-      userId,
-      dateOfBirth: encryptField(input.dateOfBirth),
-      gender: input.gender,
-      address: encryptOptionalField(input.address),
-    });
-  });
-
-  return issueSession({ id: userId, email: input.email, firstName: input.firstName, lastName: input.lastName, role: 'PATIENT' });
 }
 
 export async function createStaffAccount(input: CreateStaffInput): Promise<AuthenticatedUser> {
@@ -120,6 +87,11 @@ export async function login(input: LoginInput): Promise<SessionResult> {
 
   const passwordMatches = await comparePassword(input.password, user.passwordHash);
   if (!passwordMatches) {
+    throw new UnauthorizedError('Invalid email or password');
+  }
+
+  // Patient accounts only hold the patient's record; they have no login.
+  if (user.role === 'PATIENT') {
     throw new UnauthorizedError('Invalid email or password');
   }
 

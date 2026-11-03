@@ -22,12 +22,6 @@ function clearRefreshCookie(res: Response): void {
   res.clearCookie(REFRESH_COOKIE_NAME, { path: refreshCookieOptions.path });
 }
 
-export const register = asyncHandler(async (req: Request, res: Response) => {
-  const result = await authService.registerPatient(req.body);
-  setRefreshCookie(res, result.refreshToken);
-  res.status(201).json({ data: { user: result.user, accessToken: result.accessToken } });
-});
-
 export const createStaff = asyncHandler(async (req: Request, res: Response) => {
   const user = await authService.createStaffAccount(req.body);
   res.status(201).json({ data: { user } });

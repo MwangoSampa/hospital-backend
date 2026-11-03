@@ -1,16 +1,4 @@
 import { z } from 'zod';
-import { genderValues } from '../../db/schema/enums';
-
-export const registerPatientSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  firstName: z.string().min(1),
-  lastName: z.string().min(1),
-  phone: z.string().min(7),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dateOfBirth must be in YYYY-MM-DD format'),
-  gender: z.enum(genderValues),
-  address: z.string().optional(),
-});
 
 export const createStaffSchema = z
   .object({
@@ -19,7 +7,7 @@ export const createStaffSchema = z
     firstName: z.string().min(1),
     lastName: z.string().min(1),
     phone: z.string().min(7),
-    role: z.enum(['DOCTOR', 'NURSE', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
+    role: z.enum(['DOCTOR', 'ADMIN', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN']),
     specialty: z.string().optional(),
     licenseNumber: z.string().optional(),
     consultationFee: z.number().positive().optional(),
@@ -29,13 +17,10 @@ export const createStaffSchema = z
     path: ['specialty'],
   });
 
-// Maps the module the client selected to the backend roles that are allowed
-// to log in via that portal. Sent as an optional field so existing clients
-// without module selection still work.
+// Maps the portal chosen on the login screen to the staff roles allowed to
+// log in through it. Patients are hospital records and never log in.
 export const MODULE_ROLE_MAP = {
-  PATIENT:      ['PATIENT'],
   DOCTOR:       ['DOCTOR'],
-  NURSE:        ['NURSE'],
   ADMIN:        ['ADMIN'],
   RECEPTIONIST: ['RECEPTIONIST'],
   PHARMACY:     ['PHARMACIST'],
@@ -47,7 +32,7 @@ export type LoginModule = keyof typeof MODULE_ROLE_MAP;
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
-  module: z.enum(['PATIENT', 'DOCTOR', 'NURSE', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
+  module: z.enum(['DOCTOR', 'ADMIN', 'PHARMACY', 'LABORATORY', 'RECEPTIONIST']).optional(),
 });
 
 export const changePasswordSchema = z.object({
@@ -55,7 +40,6 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
-export type RegisterPatientInput = z.infer<typeof registerPatientSchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
