@@ -3,6 +3,25 @@ import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError';
 import { logger } from '../config/logger';
 
+// ─── Validation error message ─────────────────────────────────────────────────
+
+/**
+ * Turns the first problem in a ZodError into one sentence the app can show
+ * as-is, e.g. "Heart rate bpm: Too small: expected number to be >=20" or a
+ * schema's own message such as "Systolic pressure must be higher than
+ * diastolic pressure (e.g. 120/80)". The full per-field list still goes in
+ * `details`.
+ */
+function describeValidationError(err: ZodError): string {
+  const issue = err.issues[0];
+  if (!issue) return 'Validation failed';
+  if (issue.code === 'custom' || issue.path.length === 0) return issue.message;
+  const field = String(issue.path[issue.path.length - 1])
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase();
+  return `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${issue.message}`;
+}
+
 // ─── MySQL / Drizzle error detection helpers ──────────────────────────────────
 
 /**
@@ -132,7 +151,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   if (err instanceof ZodError) {
     res.status(400).json({
       error: {
-        message: 'Validation failed',
+        message: describeValidationError(err),
         code: 'VALIDATION_ERROR',
         details: err.flatten().fieldErrors,
       },
