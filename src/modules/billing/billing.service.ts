@@ -4,7 +4,6 @@ import { db } from '../../db/client';
 import { invoiceItems, invoices, patientProfiles, payments, users } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
-import { dispatchNotification } from '../notifications/notifications.service';
 import { generateReceiptPdf, type ReceiptData } from '../../lib/receipt';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateInvoiceInput, ListInvoicesQuery, RecordPaymentInput } from './billing.schema';
@@ -38,16 +37,11 @@ async function getInvoiceRow(id: string) {
   return invoice;
 }
 
-function assertCanViewInvoice(patientOwnUserId: string, actor: AuthenticatedUser): void {
-  if (actor.role === 'ADMIN' || actor.role === 'RECEPTIONIST') return;
-  if (actor.role === 'PATIENT' && patientOwnUserId === actor.id) return;
-  throw new ForbiddenError('You do not have access to this invoice');
-}
 
 export async function createInvoice(actor: AuthenticatedUser, input: CreateInvoiceInput) {
   assertCanManageBilling(actor);
 
-  const patientOwner = await getPatientOwner(input.patientId);
+  await getPatientOwner(input.patientId); // 404 if the patient doesn't exist
   const totalAmount = input.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
 
   const invoiceId = randomUUID();
@@ -74,13 +68,6 @@ export async function createInvoice(actor: AuthenticatedUser, input: CreateInvoi
     );
   });
 
-  await dispatchNotification({
-    userId: patientOwner.userId,
-    type: 'GENERAL',
-    title: 'New invoice issued',
-    message: `An invoice for ${totalAmount.toFixed(2)} has been issued to your account.`,
-  });
-
   return getInvoiceWithItems(invoiceId);
 }
 
@@ -96,9 +83,7 @@ export async function getInvoiceWithItems(id: string) {
 }
 
 export async function getInvoice(id: string, actor: AuthenticatedUser) {
-  const invoice = await getInvoiceRow(id);
-  const patientOwner = await getPatientOwner(invoice.patientId);
-  assertCanViewInvoice(patientOwner.userId, actor);
+  assertCanManageBilling(actor);
   return getInvoiceWithItems(id);
 }
 
@@ -109,18 +94,8 @@ export async function listInvoices(
 ) {
   const conditions = [];
 
-  if (actor.role === 'PATIENT') {
-    const [profile] = await db
-      .select({ id: patientProfiles.id })
-      .from(patientProfiles)
-      .where(eq(patientProfiles.userId, actor.id))
-      .limit(1);
-    if (!profile) throw new NotFoundError('Patient profile not found');
-    conditions.push(eq(invoices.patientId, profile.id));
-  } else {
-    assertCanManageBilling(actor);
-    if (filters.patientId) conditions.push(eq(invoices.patientId, filters.patientId));
-  }
+  assertCanManageBilling(actor);
+  if (filters.patientId) conditions.push(eq(invoices.patientId, filters.patientId));
 
   if (filters.status) conditions.push(eq(invoices.status, filters.status));
 
@@ -141,18 +116,14 @@ export async function listInvoices(
 }
 
 /**
- * The actual work of recording a payment against an invoice: inserting
- * the payment row, updating the invoice's amountPaid/status, and
- * notifying the patient once it's fully paid. Pulled out on its own so
- * it can be reused by the payment-requests module (mobile money
- * approved in the patient's app), where the person confirming the payment is the PATIENT,
- * not the staff member who is credited as having "received" it.
+ * Reception records money the patient has paid at the desk: cash, card,
+ * insurance, or mobile money sent to the hospital's till number (with the
+ * transaction ID from the confirmation SMS as the reference). Updates the
+ * invoice's amount paid and status in the same transaction.
  */
-export async function applyPaymentToInvoice(
-  invoiceId: string,
-  input: RecordPaymentInput,
-  receivedByUserId: string,
-) {
+export async function recordPayment(invoiceId: string, actor: AuthenticatedUser, input: RecordPaymentInput) {
+  assertCanManageBilling(actor);
+
   const invoice = await getInvoiceRow(invoiceId);
   if (invoice.status === 'CANCELLED') {
     throw new BadRequestError('Cannot record a payment against a cancelled invoice', 'INVALID_STATUS');
@@ -179,7 +150,7 @@ export async function applyPaymentToInvoice(
       amount: input.amount.toFixed(2),
       method: input.method,
       reference: input.reference,
-      receivedByUserId,
+      receivedByUserId: actor.id,
     });
 
     await tx
@@ -188,28 +159,12 @@ export async function applyPaymentToInvoice(
       .where(eq(invoices.id, invoiceId));
   });
 
-  if (newStatus === 'PAID') {
-    const patientOwner = await getPatientOwner(invoice.patientId);
-    await dispatchNotification({
-      userId: patientOwner.userId,
-      type: 'GENERAL',
-      title: 'Invoice fully paid',
-      message: `Your invoice of ${invoice.totalAmount} has been paid in full. Thank you.`,
-    });
-  }
-
   return getInvoiceWithItems(invoiceId);
-}
-
-export async function recordPayment(invoiceId: string, actor: AuthenticatedUser, input: RecordPaymentInput) {
-  assertCanManageBilling(actor);
-  return applyPaymentToInvoice(invoiceId, input, actor.id);
 }
 
 /**
  * Assembles the data needed for a payment's PDF receipt and renders it.
- * Access follows the same rule as viewing the invoice itself: the
- * patient who owns it, or reception/admin staff.
+ * Reception or admin staff download it to print or send to the patient.
  */
 export async function generatePaymentReceipt(
   invoiceId: string,
@@ -217,8 +172,8 @@ export async function generatePaymentReceipt(
   actor: AuthenticatedUser,
 ): Promise<{ pdf: Buffer; fileName: string }> {
   const invoice = await getInvoiceRow(invoiceId);
+  assertCanManageBilling(actor);
   const patientOwner = await getPatientOwner(invoice.patientId);
-  assertCanViewInvoice(patientOwner.userId, actor);
 
   const [payment] = await db
     .select({

@@ -24,11 +24,16 @@ export const listInvoicesQuerySchema = z.object({
   patientId: z.string().uuid().optional(),
 });
 
-export const recordPaymentSchema = z.object({
-  amount: z.number().positive(),
-  method: z.enum(paymentMethodValues),
-  reference: z.string().max(150).optional(),
-});
+export const recordPaymentSchema = z
+  .object({
+    amount: z.number().positive(),
+    method: z.enum(paymentMethodValues),
+    reference: z.string().trim().max(150).optional(),
+  })
+  .refine((v) => v.method !== 'MOBILE_MONEY' || (v.reference && v.reference.length > 0), {
+    message: 'Enter the mobile money transaction ID from the confirmation SMS',
+    path: ['reference'],
+  });
 
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;

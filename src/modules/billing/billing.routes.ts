@@ -14,8 +14,8 @@ router.post(
   validate({ body: createInvoiceSchema }),
   billingController.createInvoice,
 );
-router.get('/', validate({ query: listInvoicesQuerySchema }), billingController.listInvoices);
-router.get('/:id', billingController.getInvoice);
+router.get('/', authorize('ADMIN', 'RECEPTIONIST'), validate({ query: listInvoicesQuerySchema }), billingController.listInvoices);
+router.get('/:id', authorize('ADMIN', 'RECEPTIONIST'), billingController.getInvoice);
 router.post(
   '/:id/payments',
   authorize('ADMIN', 'RECEPTIONIST'),
@@ -24,9 +24,7 @@ router.post(
 );
 router.patch('/:id/cancel', authorize('ADMIN', 'RECEPTIONIST'), billingController.cancelInvoice);
 
-// PDF receipt for a single payment - access control (patient who owns the
-// invoice, or reception/admin) is enforced inside the service, same as
-// GET /:id above.
-router.get('/:id/payments/:paymentId/receipt', billingController.downloadReceipt);
+// PDF receipt for a single payment, to print or send to the patient.
+router.get('/:id/payments/:paymentId/receipt', authorize('ADMIN', 'RECEPTIONIST'), billingController.downloadReceipt);
 
 export default router;
