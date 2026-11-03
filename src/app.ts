@@ -55,6 +55,19 @@ export function createApp(): Express {
       limit: env.RATE_LIMIT_MAX_REQUESTS,
       standardHeaders: true,
       legacyHeaders: false,
+      message: { error: { message: 'Too many requests. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } },
+    }),
+  );
+
+  // Much tighter limit on signing in, to slow down password guessing.
+  app.use(
+    '/api/v1/auth/login',
+    rateLimit({
+      windowMs: env.RATE_LIMIT_WINDOW_MS,
+      limit: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: { message: 'Too many login attempts. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } },
     }),
   );
 
