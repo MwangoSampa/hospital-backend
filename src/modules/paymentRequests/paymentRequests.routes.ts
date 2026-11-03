@@ -1,18 +1,10 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
-import { confirmPaymentSchema, createPaymentRequestSchema, simulateCallbackSchema } from './paymentRequests.schema';
+import { confirmPaymentSchema, createPaymentRequestSchema, resolvePaymentRequestSchema } from './paymentRequests.schema';
 import * as paymentRequestsController from './paymentRequests.controller';
 
 const router = Router();
-
-// Public - Africa's Talking POSTs here directly with no Authorization
-// header, so this must be declared BEFORE router.use(authenticate)
-// below (Express only applies a .use() middleware to routes registered
-// after it on the same router). Configure this URL as your Payment
-// Product's "Payment Notification URL" on the Africa's Talking
-// dashboard, e.g. https://your-domain.example/api/v1/payment-requests/callback
-router.post('/callback', paymentRequestsController.paymentCallback);
 
 router.use(authenticate);
 
@@ -30,7 +22,7 @@ router.get('/pending', authorize('PATIENT'), paymentRequestsController.listPendi
 
 router.get('/:id', paymentRequestsController.getPaymentRequest);
 
-// Simulator mode: the patient approves/declines from the PIN screen in the app.
+// The patient approves (PIN) or cancels from the payment screen in the app.
 router.post(
   '/:id/confirm',
   authorize('PATIENT'),
@@ -38,13 +30,12 @@ router.post(
   paymentRequestsController.confirmPayment,
 );
 
-// Admin-only manual override for testing/demoing without a public
-// callback URL configured yet - see paymentRequests.schema.ts.
+// Admin-only: settle a stuck PENDING request from the reconciliation screen.
 router.post(
-  '/:id/simulate-callback',
+  '/:id/resolve',
   authorize('ADMIN'),
-  validate({ body: simulateCallbackSchema }),
-  paymentRequestsController.simulateCallback,
+  validate({ body: resolvePaymentRequestSchema }),
+  paymentRequestsController.resolveManually,
 );
 
 export default router;
