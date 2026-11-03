@@ -41,16 +41,14 @@ const envSchema = z.object({
   // details instead of a scannable link - still useful, just not clickable.
   APP_BASE_URL: z.string().url().optional(),
   // Powers the patient-facing chat assistant (src/modules/chatbot) and the
-  // doctor/lab decision support (src/modules/ai) via Google Gemini. Get a
-  // key from https://aistudio.google.com/apikey. Left unset, the assistant
-  // just tells the patient it isn't set up yet instead of crashing the
-  // server (same graceful-degrade pattern as the Africa's Talking
-  // integration above).
-  GEMINI_API_KEY: z.string().optional(),
-  // Check https://ai.google.dev/gemini-api/docs/models for the current
-  // recommended fast model if this one is ever retired - a chat FAQ
-  // assistant doesn't need a large model.
-  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  // doctor/lab decision support (src/modules/ai) via Groq. Get a free key
+  // at https://console.groq.com/keys. Left unset, the assistant just tells
+  // the patient it isn't set up yet instead of crashing the server (same
+  // graceful-degrade pattern as the Africa's Talking integration above).
+  GROQ_API_KEY: z.string().optional(),
+  // Check https://console.groq.com/docs/models for current model names if
+  // this one is ever retired.
+  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
   // First-run ADMIN account (src/db/initAdmin.ts). Only used when the
   // database has no ADMIN yet. There is deliberately NO default password:
   // a hospital system must never ship with a publicly known admin login.
