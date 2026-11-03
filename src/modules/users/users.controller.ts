@@ -8,7 +8,7 @@ export const listUsers = asyncHandler(async (req: Request, res: Response) => {
     page: number;
     limit: number;
     search?: string;
-    role?: 'PATIENT' | 'DOCTOR' | 'ADMIN' | 'RECEPTIONIST' | 'PHARMACIST' | 'LAB_TECHNICIAN' | 'NURSE';
+    role?: 'PATIENT' | 'DOCTOR' | 'ADMIN' | 'RECEPTIONIST' | 'PHARMACIST' | 'LAB_TECHNICIAN';
   };
   const result = await usersService.listUsers(req.user!, { page, limit }, { search, role });
   res.status(200).json(result);
