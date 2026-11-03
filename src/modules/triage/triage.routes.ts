@@ -12,10 +12,10 @@ router.use(authenticate);
 // assigns a queue priority. Adding to the queue is a separate step (/queue).
 router.post(
   '/assessments',
-  authorize('ADMIN', 'NURSE', 'RECEPTIONIST', 'DOCTOR'),
+  authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'),
   validate({ body: createTriageSchema }),
   triageController.createAssessment,
 );
-router.get('/assessments/:id', authorize('ADMIN', 'NURSE', 'RECEPTIONIST', 'DOCTOR'), triageController.getAssessment);
+router.get('/assessments/:id', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), triageController.getAssessment);
 
 export default router;
