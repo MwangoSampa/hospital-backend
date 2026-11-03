@@ -13,14 +13,13 @@ router.post(
   validate({ body: createClinicalRecordSchema }),
   clinicalRecordsController.createClinicalRecord,
 );
-router.get('/:id', authorize('ADMIN', 'DOCTOR', 'NURSE', 'PATIENT'), clinicalRecordsController.getClinicalRecord);
+router.get('/:id', authorize('ADMIN', 'DOCTOR'), clinicalRecordsController.getClinicalRecord);
 
 /**
- * Mounted at /patients BEFORE the main patients router, so these two
- * timeline paths are handled here and everything else falls through.
+ * Mounted at /patients BEFORE the main patients router, so the timeline
+ * path is handled here and everything else falls through.
  */
 export const timelineRouter = Router();
-timelineRouter.get('/me/timeline', authenticate, authorize('PATIENT'), clinicalRecordsController.getMyTimeline);
-timelineRouter.get('/:id/timeline', authenticate, authorize('ADMIN', 'DOCTOR', 'NURSE'), clinicalRecordsController.getPatientTimeline);
+timelineRouter.get('/:id/timeline', authenticate, authorize('ADMIN', 'DOCTOR'), clinicalRecordsController.getPatientTimeline);
 
 export default router;

@@ -13,11 +13,6 @@ export const getClinicalRecord = asyncHandler(async (req: Request, res: Response
   res.status(200).json({ data: record });
 });
 
-export const getMyTimeline = asyncHandler(async (req: Request, res: Response) => {
-  const entries = await clinicalRecordsService.getPatientTimeline(req.user!);
-  res.status(200).json({ data: entries });
-});
-
 export const getPatientTimeline = asyncHandler(async (req: Request, res: Response) => {
   const entries = await clinicalRecordsService.getPatientTimeline(req.user!, idParam(req), req.ip);
   res.status(200).json({ data: entries });

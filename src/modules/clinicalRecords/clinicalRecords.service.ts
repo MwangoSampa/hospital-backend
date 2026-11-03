@@ -16,28 +16,17 @@ import {
 } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { recordAuditLog } from '../auditLogs/auditLogs.service';
-import { dispatchNotification } from '../notifications/notifications.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateClinicalRecordInput } from './clinicalRecords.schema';
 
 async function getPatientProfileOrThrow(patientId: string) {
   const [row] = await db
-    .select({ id: patientProfiles.id, userId: patientProfiles.userId })
+    .select({ id: patientProfiles.id })
     .from(patientProfiles)
     .where(eq(patientProfiles.id, patientId))
     .limit(1);
   if (!row) throw new NotFoundError('Patient not found');
   return row;
-}
-
-async function getOwnPatientProfileId(actor: AuthenticatedUser): Promise<string> {
-  const [row] = await db
-    .select({ id: patientProfiles.id })
-    .from(patientProfiles)
-    .where(eq(patientProfiles.userId, actor.id))
-    .limit(1);
-  if (!row) throw new NotFoundError('Patient profile not found');
-  return row.id;
 }
 
 function formatDoctor(firstName: string | null, lastName: string | null) {
@@ -52,7 +41,7 @@ export async function createClinicalRecord(actor: AuthenticatedUser, input: Crea
     .limit(1);
   if (!doctor) throw new ForbiddenError('Only doctors with a doctor profile can write consultation notes');
 
-  const patient = await getPatientProfileOrThrow(input.patientId);
+  await getPatientProfileOrThrow(input.patientId); // 404 if the patient doesn't exist
 
   const followUpDate = input.followUpAt ?? input.followUpDate;
   if (followUpDate && new Date(`${followUpDate}T23:59:59`) < new Date()) {
@@ -76,14 +65,6 @@ export async function createClinicalRecord(actor: AuthenticatedUser, input: Crea
 
   await recordAuditLog({ actor, action: 'CREATE', entityType: 'CLINICAL_RECORD', entityId: id, metadata: { patientId: input.patientId } });
 
-  if (followUpDate) {
-    await dispatchNotification({
-      userId: patient.userId,
-      type: 'FOLLOW_UP_REMINDER',
-      title: 'Follow-up visit requested',
-      message: `Your doctor would like to see you again on ${followUpDate}. Please book an appointment in the app.`,
-    });
-  }
 
   return getClinicalRecord(actor, id);
 }
@@ -92,13 +73,7 @@ export async function getClinicalRecord(actor: AuthenticatedUser, id: string) {
   const [row] = await db.select().from(clinicalRecords).where(eq(clinicalRecords.id, id)).limit(1);
   if (!row) throw new NotFoundError('Clinical record not found');
 
-  if (actor.role === 'PATIENT') {
-    const ownId = await getOwnPatientProfileId(actor);
-    if (row.patientId !== ownId) throw new ForbiddenError('You can only view your own medical records');
-    return row;
-  }
-  // Nurses read the chart to care for the patient; only doctors write it.
-  if (actor.role !== 'DOCTOR' && actor.role !== 'NURSE' && actor.role !== 'ADMIN') {
+  if (actor.role !== 'DOCTOR' && actor.role !== 'ADMIN') {
     throw new ForbiddenError('You do not have access to clinical records');
   }
 
@@ -118,31 +93,18 @@ export interface TimelineEntry {
   medication?: string;
   allergies?: string[];
   followUpAt?: string | null;
-  patientVisible: boolean;
   createdAt: Date;
 }
 
 /**
  * Everything clinically relevant about one patient, newest first:
  * consultations, triage vitals, prescriptions and lab results.
- * Patients get a filtered view (lab results only once the lab has
- * released them).
  */
-export async function getPatientTimeline(actor: AuthenticatedUser, requestedPatientId?: string, ipAddress?: string) {
-  let patientId: string;
-  const patientView = actor.role === 'PATIENT';
-
-  if (patientView) {
-    patientId = await getOwnPatientProfileId(actor);
-    if (requestedPatientId && requestedPatientId !== patientId) {
-      throw new ForbiddenError('You can only view your own medical records');
-    }
-  } else if (actor.role === 'DOCTOR' || actor.role === 'NURSE' || actor.role === 'ADMIN') {
-    if (!requestedPatientId) throw new BadRequestError('patientId is required');
-    patientId = (await getPatientProfileOrThrow(requestedPatientId)).id;
-  } else {
+export async function getPatientTimeline(actor: AuthenticatedUser, requestedPatientId: string, ipAddress?: string) {
+  if (actor.role !== 'DOCTOR' && actor.role !== 'ADMIN') {
     throw new ForbiddenError('You do not have access to medical records');
   }
+  const patientId = (await getPatientProfileOrThrow(requestedPatientId)).id;
 
   const entries: TimelineEntry[] = [];
 
@@ -164,7 +126,6 @@ export async function getPatientTimeline(actor: AuthenticatedUser, requestedPati
       treatmentPlan: record.treatmentPlan ?? undefined,
       allergies: record.allergies ? record.allergies.split(',').map((a) => a.trim()).filter(Boolean) : undefined,
       followUpAt: record.followUpDate,
-      patientVisible: true,
       createdAt: record.createdAt,
     });
   }
@@ -188,7 +149,6 @@ export async function getPatientTimeline(actor: AuthenticatedUser, requestedPati
       title: `Arrival vitals (${t.priority.toLowerCase()} priority)`,
       summary: [vitals, t.reasonForVisit ? `Reason: ${t.reasonForVisit}` : null].filter(Boolean).join('\n'),
       symptoms: t.symptoms ?? undefined,
-      patientVisible: true,
       createdAt: t.createdAt,
     });
   }
@@ -219,7 +179,6 @@ export async function getPatientTimeline(actor: AuthenticatedUser, requestedPati
         title: `Prescription (${rx.status.replace('_', ' ').toLowerCase()})`,
         medication: lines.join('\n'),
         summary: rx.notes ?? undefined,
-        patientVisible: rx.status !== 'CANCELLED',
         createdAt: rx.createdAt,
       });
     }
@@ -242,30 +201,21 @@ export async function getPatientTimeline(actor: AuthenticatedUser, requestedPati
       .innerJoin(labTests, eq(labOrderItems.labTestId, labTests.id))
       .where(inArray(labOrderItems.labOrderId, labRows.map((r) => r.id)));
     for (const order of labRows) {
-      const released = order.status === 'COMPLETED';
       const tests = items.filter((i) => i.labOrderId === order.id);
       entries.push({
         id: order.id,
         type: 'LAB_RESULT',
         title: `Lab: ${tests.map((t) => t.name).join(', ') || 'tests'}`,
         summary: `Status: ${order.status.replace('_', ' ').toLowerCase()}`,
-        result:
-          released || !patientView
-            ? tests
-                .map((t) => `${t.name}: ${t.resultValue ?? 'pending'}${t.resultNotes ? ` (${t.resultNotes})` : ''}`)
-                .join('\n')
-            : 'Results will appear here once the laboratory releases them.',
-        patientVisible: order.status !== 'CANCELLED',
+        result: tests
+          .map((t) => `${t.name}: ${t.resultValue ?? 'pending'}${t.resultNotes ? ` (${t.resultNotes})` : ''}`)
+          .join('\n'),
         createdAt: order.orderedAt,
       });
     }
   }
 
-  if (!patientView) {
-    await recordAuditLog({ actor, action: 'READ', entityType: 'PATIENT_TIMELINE', entityId: patientId, ipAddress });
-  }
+  await recordAuditLog({ actor, action: 'READ', entityType: 'PATIENT_TIMELINE', entityId: patientId, ipAddress });
 
-  return entries
-    .filter((e) => !patientView || e.patientVisible)
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
