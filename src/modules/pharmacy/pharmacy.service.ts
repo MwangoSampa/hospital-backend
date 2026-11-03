@@ -116,11 +116,10 @@ export async function adjustStock(actor: AuthenticatedUser, id: string, input: A
 // --- Prescriptions ---
 
 function assertCanAccessPrescription(
-  prescription: { patientUserId: string; doctorUserId: string },
+  prescription: { doctorUserId: string },
   actor: AuthenticatedUser,
 ): void {
   if (actor.role === 'ADMIN' || actor.role === 'PHARMACIST') return;
-  if (actor.role === 'PATIENT' && actor.id === prescription.patientUserId) return;
   if (actor.role === 'DOCTOR' && actor.id === prescription.doctorUserId) return;
   throw new ForbiddenError('You do not have access to this prescription');
 }
@@ -244,15 +243,7 @@ export async function listPrescriptions(
 ) {
   const conditions = [];
 
-  if (actor.role === 'PATIENT') {
-    const [profile] = await db
-      .select({ id: patientProfiles.id })
-      .from(patientProfiles)
-      .where(eq(patientProfiles.userId, actor.id))
-      .limit(1);
-    if (!profile) throw new NotFoundError('Patient profile not found');
-    conditions.push(eq(prescriptions.patientId, profile.id));
-  } else if (actor.role === 'DOCTOR') {
+  if (actor.role === 'DOCTOR') {
     const [profile] = await db
       .select({ id: doctorProfiles.id })
       .from(doctorProfiles)
@@ -322,7 +313,7 @@ export async function listPrescriptions(
 export async function getPrescription(id: string, actor: AuthenticatedUser) {
   const details = await getPrescriptionWithDetails(id);
   assertCanAccessPrescription(
-    { patientUserId: details.patient.userId, doctorUserId: details.doctor.userId },
+    { doctorUserId: details.doctor.userId },
     actor,
   );
   return details;
@@ -409,13 +400,13 @@ export async function dispensePrescription(id: string, actor: AuthenticatedUser,
   const updated = await getPrescriptionWithDetails(id);
 
   await dispatchNotification({
-    userId: updated.patient.userId,
+    userId: updated.doctor.userId,
     type: 'PRESCRIPTION_READY',
-    title: updated.status === 'DISPENSED' ? 'Prescription ready' : 'Prescription partly ready',
+    title: updated.status === 'DISPENSED' ? 'Prescription dispensed' : 'Prescription partly dispensed',
     message:
       updated.status === 'DISPENSED'
-        ? 'Your medication has been dispensed and is ready for pickup at the pharmacy.'
-        : 'Part of your medication is ready for pickup. The pharmacy will let you know when the rest is available.',
+        ? `The pharmacy has given ${updated.patient.firstName} ${updated.patient.lastName} all the medication you prescribed.`
+        : `The pharmacy gave ${updated.patient.firstName} ${updated.patient.lastName} part of the medication; the rest is owed.`,
   });
 
   if (lowStock.length > 0) await alertPharmacyLowStock(lowStock);
@@ -457,10 +448,10 @@ export async function updatePrescriptionStatus(id: string, actor: AuthenticatedU
 
   if (input.status === 'UNAVAILABLE') {
     await dispatchNotification({
-      userId: details.patient.userId,
+      userId: details.doctor.userId,
       type: 'PRESCRIPTION_READY',
-      title: 'Medication not available yet',
-      message: `The pharmacy can't fill your prescription right now${input.reason ? `: ${input.reason}` : ''}. We will notify you when it is ready, or your doctor may suggest an alternative.`,
+      title: 'Medication not available',
+      message: `The pharmacy can't fill the prescription for ${details.patient.firstName} ${details.patient.lastName} right now${input.reason ? `: ${input.reason}` : ''}. You may want to prescribe an alternative.`,
     });
   }
 
@@ -470,13 +461,9 @@ export async function updatePrescriptionStatus(id: string, actor: AuthenticatedU
 export async function cancelPrescription(id: string, actor: AuthenticatedUser) {
   const details = await getPrescriptionWithDetails(id);
   assertCanAccessPrescription(
-    { patientUserId: details.patient.userId, doctorUserId: details.doctor.userId },
+    { doctorUserId: details.doctor.userId },
     actor,
   );
-
-  if (actor.role === 'PATIENT') {
-    throw new ForbiddenError('Patients cannot cancel a prescription directly - contact your doctor or pharmacy');
-  }
 
   if (!['PENDING', 'PROCESSING', 'UNAVAILABLE'].includes(details.status)) {
     throw new BadRequestError(
