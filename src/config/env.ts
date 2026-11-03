@@ -20,9 +20,9 @@ const envSchema = z.object({
     }),
   CLIENT_URL: z.string().default('http://localhost:3000'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
-  // Per IP, per window. The patient app checks for payment requests every
-  // few seconds, so this has to allow steady use; logins have their own,
-  // much tighter limit (see app.ts).
+  // Per IP, per window. Staff screens refresh lists regularly (the queue
+  // every 15 seconds), so this has to allow steady use; logins have their
+  // own, much tighter limit (see app.ts).
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(1000),
   // ISO 4217 currency code printed on receipts. ZMW = Zambian Kwacha.
   PAYMENT_CURRENCY_CODE: z.string().default('ZMW'),
@@ -32,14 +32,6 @@ const envSchema = z.object({
   // Left unset in local dev, the QR code just encodes the receipt's raw
   // details instead of a scannable link - still useful, just not clickable.
   APP_BASE_URL: z.string().url().optional(),
-  // Powers the patient-facing chat assistant (src/modules/chatbot) and the
-  // doctor/lab decision support (src/modules/ai) via Groq. Get a free key
-  // at https://console.groq.com/keys. Left unset, the assistant just tells
-  // the patient it isn't set up yet instead of crashing the server.
-  GROQ_API_KEY: z.string().optional(),
-  // Check https://console.groq.com/docs/models for current model names if
-  // this one is ever retired.
-  GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   // First-run ADMIN account (src/db/initAdmin.ts). Only used when the
   // database has no ADMIN yet. There is deliberately NO default password:
   // a hospital system must never ship with a publicly known admin login.
