@@ -94,7 +94,7 @@ router.get('/patients/verify/:id', async (req, res, next) => {
         valid: false,
         title: 'Health card',
         rows: [],
-        note: 'This card does not match any patient at this hospital. Please ask the patient to show their card from the Hospital app.',
+        note: 'This card does not match any patient at this hospital. Please ask reception to check the patient details.',
       });
       return;
     }
