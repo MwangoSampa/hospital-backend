@@ -48,7 +48,7 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().optional(),
   // Check https://console.groq.com/docs/models for current model names if
   // this one is ever retired.
-  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   // First-run ADMIN account (src/db/initAdmin.ts). Only used when the
   // database has no ADMIN yet. There is deliberately NO default password:
   // a hospital system must never ship with a publicly known admin login.
