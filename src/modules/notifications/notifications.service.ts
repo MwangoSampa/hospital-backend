@@ -1,15 +1,8 @@
 import { randomUUID } from 'crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client';
-import { notifications, notificationDeliveries, users } from '../../db/schema';
+import { notifications, notificationDeliveries } from '../../db/schema';
 import { notificationTypeValues } from '../../db/schema/enums';
-// Uses the shared, safely-degrading SMS wrapper (lib/sms.ts) rather than
-// this module's own older sms.service.ts - that older file called the
-// Africa's Talking SDK unconditionally at startup and crashed the whole
-// server the moment AFRICASTALKING_API_KEY/AFRICASTALKING_USERNAME
-// weren't set, instead of just disabling SMS. See sms.ts's own comment.
-import { sendSms } from '../../lib/sms';
-import { logger } from '../../config/logger';
 import { NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -25,12 +18,8 @@ interface DispatchNotificationInput {
 
 /**
  * The single entry point every other module calls when something happens
- * that a user should be told about. Always creates an in-app notification.
- * It also always tries an SMS, looked up automatically from the user's phone number
- * on their account - callers don't need to pass anything extra for that.
- * A failed SMS is logged and recorded, never thrown, so it can't
- * block whatever action triggered it (e.g. booking an appointment still
- * succeeds even if the SMS provider is briefly down).
+ * that a user should be told about. Creates an in-app notification, which
+ * the user sees in the app's notifications list.
  */
 export async function dispatchNotification(input: DispatchNotificationInput): Promise<void> {
   const notificationId = randomUUID();
@@ -50,40 +39,6 @@ export async function dispatchNotification(input: DispatchNotificationInput): Pr
     status: 'SENT',
     sentAt: new Date(),
   });
-
-  const [recipient] = await db
-    .select({ phone: users.phone })
-    .from(users)
-    .where(eq(users.id, input.userId))
-    .limit(1);
-
-  logger.info({ userId: input.userId, phone: recipient?.phone ?? null }, 'SMS phone lookup for notification');
-
-  if (recipient?.phone) {
-    const deliveryId = randomUUID();
-    await db.insert(notificationDeliveries).values({
-      id: deliveryId,
-      notificationId,
-      channel: 'SMS',
-      status: 'PENDING',
-    });
-
-    try {
-      logger.info({ to: recipient.phone }, 'Attempting SMS send');
-      await sendSms(recipient.phone, `${input.title}: ${input.message}`);
-      await db
-        .update(notificationDeliveries)
-        .set({ status: 'SENT', sentAt: new Date() })
-        .where(eq(notificationDeliveries.id, deliveryId));
-      logger.info('SMS sent successfully');
-    } catch (err) {
-      logger.error({ err }, 'Failed to send notification SMS');
-      await db
-        .update(notificationDeliveries)
-        .set({ status: 'FAILED', errorMessage: err instanceof Error ? err.message : 'Unknown error' })
-        .where(eq(notificationDeliveries.id, deliveryId));
-    }
-  }
 }
 
 export async function listNotifications(
