@@ -21,18 +21,7 @@ const envSchema = z.object({
   CLIENT_URL: z.string().default('http://localhost:3000'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(100),
-  // The Payment Product name registered on your Africa's Talking dashboard
-  // (Payments > Products). Required for real mobile money checkout - see
-  // src/lib/payments.ts. Left unset, mobile checkout requests fail
-  // gracefully instead of crashing the server (same pattern as SMS).
-  AFRICASTALKING_PAYMENT_PRODUCT_NAME: z.string().optional(),
-  // true (default) routes checkout requests to Africa's Talking's sandbox
-  // - safe to leave on while you're testing, since it never touches real
-  // money. Africa's Talking sandbox mode is selected by the literal
-  // username "sandbox" paired with your real API key, independent of
-  // whatever AFRICASTALKING_USERNAME is set to for SMS.
-  AFRICASTALKING_PAYMENTS_SANDBOX: z.coerce.boolean().default(true),
-  // ISO 4217 currency code used for mobile money charges. ZMW = Zambian Kwacha.
+  // ISO 4217 currency code printed on receipts. ZMW = Zambian Kwacha.
   PAYMENT_CURRENCY_CODE: z.string().default('ZMW'),
   // Public URL your backend is reachable at once deployed, e.g.
   // https://api.your-hospital.example. Used only to embed a verification
@@ -43,8 +32,7 @@ const envSchema = z.object({
   // Powers the patient-facing chat assistant (src/modules/chatbot) and the
   // doctor/lab decision support (src/modules/ai) via Groq. Get a free key
   // at https://console.groq.com/keys. Left unset, the assistant just tells
-  // the patient it isn't set up yet instead of crashing the server (same
-  // graceful-degrade pattern as the Africa's Talking integration above).
+  // the patient it isn't set up yet instead of crashing the server.
   GROQ_API_KEY: z.string().optional(),
   // Check https://console.groq.com/docs/models for current model names if
   // this one is ever retired.
