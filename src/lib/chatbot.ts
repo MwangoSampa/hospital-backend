@@ -9,8 +9,7 @@
 // up here), so it must never pretend otherwise.
 //
 // If GROQ_API_KEY isn't set, getChatbotReply() returns a friendly
-// "not set up yet" message instead of crashing - same graceful-degrade
-// pattern as lib/sms.ts and lib/payments.ts elsewhere in this codebase.
+// "not set up yet" message instead of crashing.
 
 import { generateAiText, isAiConfigured } from './groq';
 
