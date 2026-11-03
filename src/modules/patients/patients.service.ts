@@ -1,15 +1,27 @@
+import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, like, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client';
 import { patientProfiles, users } from '../../db/schema';
-import { NotFoundError, ForbiddenError } from '../../utils/AppError';
+import { ConflictError, NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
 import { recordAuditLog } from '../auditLogs/auditLogs.service';
 import { decryptField, decryptOptionalField, encryptField, encryptOptionalField } from '../../lib/encryption';
 import { generateHealthCardPdf } from '../../lib/healthCard';
+import { hashPassword } from '../auth/password.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import type { ListPatientsQuery, UpdatePatientInput } from './patients.schema';
+import type { CreatePatientInput, ListPatientsQuery, UpdatePatientInput } from './patients.schema';
 
-const STAFF_WHO_VIEW_PATIENTS = ['ADMIN', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'] as const;
+const STAFF_WHO_VIEW_PATIENTS = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECHNICIAN'] as const;
+const STAFF_WHO_REGISTER_PATIENTS = ['ADMIN', 'RECEPTIONIST'] as const;
+
+// Patients are hospital records, not app users, so a patient with no email
+// gets a placeholder address (the accounts table needs a unique one). It is
+// never shown: publicEmail() turns it back into null.
+const NO_EMAIL_DOMAIN = '@no-email.invalid';
+
+function publicEmail(email: string): string | null {
+  return email.endsWith(NO_EMAIL_DOMAIN) ? null : email;
+}
 
 function assertStaffCanViewPatients(actor: AuthenticatedUser): void {
   if (!STAFF_WHO_VIEW_PATIENTS.includes(actor.role as (typeof STAFF_WHO_VIEW_PATIENTS)[number])) {
@@ -17,11 +29,6 @@ function assertStaffCanViewPatients(actor: AuthenticatedUser): void {
   }
 }
 
-function assertCanAccessPatient(patientOwnUserId: string, actor: AuthenticatedUser): void {
-  if (actor.role === 'PATIENT' && actor.id === patientOwnUserId) return;
-  if (STAFF_WHO_VIEW_PATIENTS.includes(actor.role as (typeof STAFF_WHO_VIEW_PATIENTS)[number])) return;
-  throw new ForbiddenError('You do not have access to this patient record');
-}
 
 async function getProfileRow(id: string) {
   const [row] = await db
@@ -46,6 +53,7 @@ async function getProfileRow(id: string) {
   }
   return {
     ...row,
+    email: publicEmail(row.email),
     dateOfBirth: decryptField(row.dateOfBirth),
     address: decryptOptionalField(row.address),
   };
@@ -101,14 +109,14 @@ export async function listPatients(
       .where(whereClause),
   ]);
 
-  const data = rows.map((row) => ({ ...row, dateOfBirth: decryptField(row.dateOfBirth) }));
+  const data = rows.map((row) => ({ ...row, email: publicEmail(row.email), dateOfBirth: decryptField(row.dateOfBirth) }));
 
   return { data, meta: buildMeta(pagination, count) };
 }
 
 export async function getPatientById(id: string, actor: AuthenticatedUser, ipAddress?: string) {
   const patient = await getProfileRow(id);
-  assertCanAccessPatient(patient.userId, actor);
+  assertStaffCanViewPatients(actor);
 
   await recordAuditLog({
     actor,
@@ -121,22 +129,9 @@ export async function getPatientById(id: string, actor: AuthenticatedUser, ipAdd
   return patient;
 }
 
-export async function getMyPatientProfile(actor: AuthenticatedUser) {
-  const [row] = await db
-    .select({ id: patientProfiles.id })
-    .from(patientProfiles)
-    .where(eq(patientProfiles.userId, actor.id))
-    .limit(1);
-  if (!row) {
-    throw new NotFoundError('Patient profile not found');
-  }
-  return getProfileRow(row.id);
-}
-
 /**
- * Renders the patient's QR health card as a PDF. Access mirrors
- * getPatientById - the patient themselves, or staff who can view
- * patient records.
+ * Renders the patient's QR health card as a PDF for reception to print or
+ * send to the patient. Any staff member who can view patient records may.
  */
 export async function generateHealthCard(
   id: string,
@@ -162,7 +157,7 @@ export async function generateHealthCard(
   if (!row) {
     throw new NotFoundError('Patient not found');
   }
-  assertCanAccessPatient(row.userId, actor);
+  assertStaffCanViewPatients(actor);
 
   const pdf = await generateHealthCardPdf({
     patientId: row.id,
@@ -184,8 +179,8 @@ export async function updatePatient(
   input: UpdatePatientInput,
   ipAddress?: string,
 ) {
-  const existing = await getProfileRow(id);
-  assertCanAccessPatient(existing.userId, actor);
+  assertStaffCanViewPatients(actor);
+  await getProfileRow(id); // 404 if the patient doesn't exist
 
   const updateValues: typeof input = { ...input };
   if (updateValues.dateOfBirth) {
@@ -207,4 +202,47 @@ export async function updatePatient(
   });
 
   return getProfileRow(id);
+}
+/**
+ * Reception (or an admin) registers a new patient. The patient is a record
+ * in the hospital system, not an app user: the account behind the record
+ * gets a random password nobody knows, and patient accounts cannot log in.
+ */
+export async function createPatient(actor: AuthenticatedUser, input: CreatePatientInput, ipAddress?: string) {
+  if (!STAFF_WHO_REGISTER_PATIENTS.includes(actor.role as (typeof STAFF_WHO_REGISTER_PATIENTS)[number])) {
+    throw new ForbiddenError('Only reception or admin staff can register patients');
+  }
+
+  const userId = randomUUID();
+  const email = input.email?.trim().toLowerCase() || `patient-${userId}${NO_EMAIL_DOMAIN}`;
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  if (existing) {
+    throw new ConflictError('A patient or staff member with this email already exists');
+  }
+
+  const profileId = randomUUID();
+  const unusablePasswordHash = await hashPassword(randomBytes(32).toString('hex'));
+
+  await db.transaction(async (tx) => {
+    await tx.insert(users).values({
+      id: userId,
+      email,
+      passwordHash: unusablePasswordHash,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      phone: input.phone,
+      role: 'PATIENT',
+    });
+    await tx.insert(patientProfiles).values({
+      id: profileId,
+      userId,
+      dateOfBirth: encryptField(input.dateOfBirth),
+      gender: input.gender,
+      address: encryptOptionalField(input.address),
+    });
+  });
+
+  await recordAuditLog({ actor, action: 'CREATE', entityType: 'PATIENT', entityId: profileId, ipAddress });
+
+  return getProfileRow(profileId);
 }

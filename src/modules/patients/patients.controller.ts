@@ -18,9 +18,9 @@ export const getPatient = asyncHandler(async (req: Request, res: Response) => {
   res.status(200).json({ data: patient });
 });
 
-export const getMyProfile = asyncHandler(async (req: Request, res: Response) => {
-  const patient = await patientsService.getMyPatientProfile(req.user!);
-  res.status(200).json({ data: patient });
+export const createPatient = asyncHandler(async (req: Request, res: Response) => {
+  const patient = await patientsService.createPatient(req.user!, req.body, req.ip);
+  res.status(201).json({ data: patient });
 });
 
 export const updatePatient = asyncHandler(async (req: Request, res: Response) => {

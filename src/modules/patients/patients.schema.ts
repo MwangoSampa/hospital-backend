@@ -7,6 +7,16 @@ export const listPatientsQuerySchema = z.object({
   search: z.string().optional(),
 });
 
+export const createPatientSchema = z.object({
+  firstName: z.string().trim().min(1, 'First name is required'),
+  lastName: z.string().trim().min(1, 'Last name is required'),
+  phone: z.string().trim().min(7, 'Enter a valid phone number'),
+  email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must be in YYYY-MM-DD format'),
+  gender: z.enum(genderValues),
+  address: z.string().optional(),
+});
+
 export const updatePatientSchema = z.object({
   dateOfBirth: z
     .string()
@@ -16,5 +26,6 @@ export const updatePatientSchema = z.object({
   address: z.string().optional(),
 });
 
+export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
