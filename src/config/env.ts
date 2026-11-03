@@ -20,7 +20,10 @@ const envSchema = z.object({
     }),
   CLIENT_URL: z.string().default('http://localhost:3000'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
-  RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(100),
+  // Per IP, per window. The patient app checks for payment requests every
+  // few seconds, so this has to allow steady use; logins have their own,
+  // much tighter limit (see app.ts).
+  RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(1000),
   // ISO 4217 currency code printed on receipts. ZMW = Zambian Kwacha.
   PAYMENT_CURRENCY_CODE: z.string().default('ZMW'),
   // Public URL your backend is reachable at once deployed, e.g.
