@@ -19,6 +19,7 @@ import laboratoryRoutes from './modules/laboratory/laboratory.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import auditLogsRoutes from './modules/auditLogs/auditLogs.routes';
 import triageRoutes from './modules/triage/triage.routes';
+import paymentGatewayRoutes from './modules/paymentGateway/paymentGateway.routes';
 import queueRoutes from './modules/queue/queue.routes';
 import clinicalRecordsRoutes, { timelineRouter } from './modules/clinicalRecords/clinicalRecords.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
@@ -85,6 +86,7 @@ export function createApp(): Express {
   apiV1.use('/reports', reportsRoutes);
   apiV1.use('/audit-logs', auditLogsRoutes);
   apiV1.use('/triage', triageRoutes);
+  apiV1.use('/payment-gateway', paymentGatewayRoutes);
   apiV1.use('/queue', queueRoutes);
   apiV1.use('/medical-records', clinicalRecordsRoutes);
   apiV1.use('/analytics', analyticsRoutes);
