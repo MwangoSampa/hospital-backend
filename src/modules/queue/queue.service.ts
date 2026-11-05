@@ -27,13 +27,15 @@ const TRANSITIONS: Record<QueueStatus, Partial<Record<QueueStatus, UserRole[]>>>
     CANCELLED: ['RECEPTIONIST', 'ADMIN'],
   },
   CALLED: {
-    // Only a doctor actually starts a consultation.
-    IN_CONSULTATION: ['DOCTOR', 'ADMIN'],
+    // Reception can record it too when they send the patient in, so the
+    // board keeps moving even if the doctor hasn't tapped it yet.
+    IN_CONSULTATION: ['DOCTOR', 'RECEPTIONIST', 'ADMIN'],
     WAITING: ['DOCTOR', 'RECEPTIONIST', 'ADMIN'], // patient didn't show up yet - put back in line
     CANCELLED: ['RECEPTIONIST', 'ADMIN'],
   },
   IN_CONSULTATION: {
-    COMPLETED: ['DOCTOR', 'ADMIN'],
+    COMPLETED: ['DOCTOR', 'RECEPTIONIST', 'ADMIN'],
+    CANCELLED: ['RECEPTIONIST', 'ADMIN'],
   },
   COMPLETED: {},
   CANCELLED: {},
