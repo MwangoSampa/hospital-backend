@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client';
-import { notifications, notificationDeliveries } from '../../db/schema';
+import { notifications, notificationDeliveries, users } from '../../db/schema';
 import { notificationTypeValues } from '../../db/schema/enums';
 import { NotFoundError, ForbiddenError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
@@ -39,6 +39,27 @@ export async function dispatchNotification(input: DispatchNotificationInput): Pr
     status: 'SENT',
     sentAt: new Date(),
   });
+}
+
+/**
+ * Tells every active staff member with one of these roles, e.g. all
+ * doctors when a new patient joins the queue. Failures are logged by the
+ * caller's error handling only; a notification must never block the
+ * action that caused it.
+ */
+export async function notifyRoles(
+  roles: AuthenticatedUser['role'][],
+  input: Omit<DispatchNotificationInput, 'userId'>,
+  exceptUserId?: string,
+): Promise<void> {
+  const rows = await db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.isActive, true));
+  const targets = rows.filter((u) => roles.includes(u.role) && u.id !== exceptUserId);
+  for (const u of targets) {
+    await dispatchNotification({ ...input, userId: u.id });
+  }
 }
 
 export async function listNotifications(
