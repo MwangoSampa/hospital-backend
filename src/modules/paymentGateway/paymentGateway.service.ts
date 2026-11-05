@@ -4,10 +4,10 @@
  * without moving real money:
  *
  *  - Mobile money (Airtel Money / MTN Money): reception sends a payment
- *    prompt to the patient's phone number. The "Patient phone" screen in
- *    the app (no login - it only knows its phone number) shows the network
- *    PIN prompt; the patient enters a 4-digit PIN and gets an SMS-style
- *    confirmation.
+ *    prompt to the patient's phone number. The phone simulator web page
+ *    (/simulator, see src/modules/simulator - it only knows its phone
+ *    number) shows the network PIN prompt; the patient enters a 4-digit
+ *    PIN and gets an SMS-style confirmation.
  *  - Card / bank account: same, but the prompt looks like a bank
  *    approval request for the given account or card number.
  *  - Insurance: reception enters the insurer and member ID; the "insurer"
