@@ -36,6 +36,10 @@ const PAGE = `<!doctype html>
   .row { display: flex; align-items: center; justify-content: space-between; background: #fff; border-radius: 12px; padding: 0 14px; min-height: 52px; font-weight: 700; }
   .link { background: none; color: #2563eb; min-height: 40px; padding: 0 6px; }
   .waiting { background: #fff; border-radius: 14px; padding: 24px; text-align: center; color: #475569; font-size: 14px; }
+  .waiting.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+  .waiting.bad { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  .waiting .big { font-size: 30px; line-height: 1; margin-bottom: 8px; }
+  #statusTitle { font-weight: 600; }
   .spinner { width: 26px; height: 26px; border: 3px solid #dbeafe; border-top-color: #2563eb; border-radius: 50%; margin: 0 auto 10px; animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; padding: 18px; }
@@ -76,7 +80,7 @@ const PAGE = `<!doctype html>
 
     <section id="home" class="hidden">
       <div class="row"><span id="phoneLabel"></span><button id="change" class="link">Change</button></div>
-      <div class="waiting" style="margin-top:14px"><div class="spinner"></div>Waiting for a payment request…</div>
+      <div id="statusBox" class="waiting" style="margin-top:14px"><div id="statusIcon" class="spinner"></div><div id="statusTitle">Waiting for a payment request…</div><div id="statusSub" class="muted" style="font-size:12px;margin-top:4px"></div></div>
       <p id="homeError" class="error"></p>
       <h3 id="msgTitle" class="hidden">Messages</h3>
       <div id="messages" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -157,6 +161,28 @@ const SCRIPT = `(function () {
     });
 
     var pending = list.filter(function (p) { return p.status === 'PENDING'; })[0];
+    var last = done[done.length - 1];
+    var newest = done.reduce(function (a, p) { return !a || new Date(p.updatedAt || p.createdAt) > new Date(a.updatedAt || a.createdAt) ? p : a; }, null);
+    last = newest || last;
+    var recent = last && (Date.now() - new Date(last.updatedAt || last.createdAt).getTime() < 2 * 60 * 1000);
+    var sb = $('statusBox'), si = $('statusIcon');
+    if (pending) {
+      sb.className = 'waiting'; si.className = 'spinner'; si.textContent = '';
+      $('statusTitle').textContent = 'Payment request received - enter your PIN';
+      $('statusSub').textContent = '';
+    } else if (recent && last.status === 'SUCCESS') {
+      sb.className = 'waiting ok'; si.className = 'big'; si.textContent = '\u2705';
+      $('statusTitle').textContent = 'Payment confirmed';
+      $('statusSub').textContent = money(last.amount) + ' paid. See the message below. Ready for the next request.';
+    } else if (recent) {
+      sb.className = 'waiting bad'; si.className = 'big'; si.textContent = '\u274C';
+      $('statusTitle').textContent = 'Payment not completed';
+      $('statusSub').textContent = 'Nothing was taken from this phone. Ready for the next request.';
+    } else {
+      sb.className = 'waiting'; si.className = 'spinner'; si.textContent = '';
+      $('statusTitle').textContent = 'Waiting for a payment request…';
+      $('statusSub').textContent = '';
+    }
     if (pending && (!current || current.id !== pending.id)) openPrompt(pending);
     if (!pending && current) closePrompt();
   }
