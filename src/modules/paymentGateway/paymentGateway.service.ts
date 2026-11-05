@@ -24,6 +24,7 @@ import { patientProfiles, users } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { logger } from '../../config/logger';
 import * as billingService from '../billing/billing.service';
+import { dispatchNotification } from '../notifications/notifications.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateChargeInput, RespondInput } from './paymentGateway.schema';
 
@@ -104,6 +105,7 @@ function publicView(c: Charge) {
     transactionId: c.transactionId,
     message: c.message,
     createdAt: new Date(c.createdAt).toISOString(),
+    updatedAt: new Date(c.respondedAt ?? c.createdAt).toISOString(),
   };
 }
 
@@ -122,11 +124,35 @@ function promptView(c: Charge) {
     transactionId: c.transactionId,
     message: c.message,
     createdAt: new Date(c.createdAt).toISOString(),
+    updatedAt: new Date(c.respondedAt ?? c.createdAt).toISOString(),
   };
+}
+
+function methodLabel(c: Charge): string {
+  if (c.method === 'MOBILE_MONEY') return NETWORK_LABEL[c.network!];
+  if (c.method === 'CARD') return `bank account ****${c.accountLast4}`;
+  return c.insurer ?? 'insurance';
+}
+
+/** Lets the receptionist who sent the request know how it ended. */
+function notifyDesk(c: Charge) {
+  const who = c.patientName || 'The patient';
+  const n =
+    c.status === 'SUCCESS'
+      ? { title: 'Payment received', message: `${who} paid ${kwacha(c.amount)} by ${methodLabel(c)}. Ref ${c.transactionId}.` }
+      : { title: 'Payment not completed', message: `${who}'s payment of ${kwacha(c.amount)} by ${methodLabel(c)} did not go through: ${c.failureReason}.` };
+  void dispatchNotification({ userId: c.initiatedBy.id, type: 'GENERAL', ...n }).catch((err) =>
+    logger.warn({ err, chargeId: c.id }, '[smart-pay] Could not send the payment notification'),
+  );
 }
 
 async function settle(c: Charge, outcome: { approve: boolean; reason?: string }) {
   if (c.status !== 'PENDING') return; // a double tap can never pay twice
+  await settleInner(c, outcome);
+  notifyDesk(c);
+}
+
+async function settleInner(c: Charge, outcome: { approve: boolean; reason?: string }) {
   c.respondedAt = Date.now();
   if (!outcome.approve) {
     c.status = 'FAILED';
