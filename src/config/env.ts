@@ -32,6 +32,12 @@ const envSchema = z.object({
   // Left unset in local dev, the QR code just encodes the receipt's raw
   // details instead of a scannable link - still useful, just not clickable.
   APP_BASE_URL: z.string().url().optional(),
+  // pawaPay (https://pawapay.io) mobile money gateway. When a token is set,
+  // Smart Pay sends approved mobile money payments to pawaPay as real
+  // deposits (sandbox by default - no real money). Left unset, Smart Pay
+  // simulates the gateway on its own.
+  PAWAPAY_API_TOKEN: z.string().optional(),
+  PAWAPAY_BASE_URL: z.string().url().default('https://api.sandbox.pawapay.io'),
   // First-run ADMIN account (src/db/initAdmin.ts). Only used when the
   // database has no ADMIN yet. There is deliberately NO default password:
   // a hospital system must never ship with a publicly known admin login.
