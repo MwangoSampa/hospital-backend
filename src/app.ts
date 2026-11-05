@@ -24,6 +24,7 @@ import queueRoutes from './modules/queue/queue.routes';
 import clinicalRecordsRoutes, { timelineRouter } from './modules/clinicalRecords/clinicalRecords.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
 import verifyRoutes from './modules/verify/verify.routes';
+import simulatorRoutes from './modules/simulator/simulator.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -95,6 +96,7 @@ export function createApp(): Express {
 
   // Public pages opened by scanning a health card or receipt QR code.
   app.use(verifyRoutes);
+  app.use(simulatorRoutes); // Smart Pay phone simulator page (/simulator)
 
   app.use(notFoundHandler);
   app.use(errorHandler);
