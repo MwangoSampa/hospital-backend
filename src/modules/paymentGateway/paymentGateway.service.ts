@@ -24,6 +24,7 @@ import { patientProfiles, users } from '../../db/schema';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { logger } from '../../config/logger';
 import * as billingService from '../billing/billing.service';
+import { checkDeposit, initiateDeposit, pawapayEnabled } from './pawapay';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { CreateChargeInput, RespondInput } from './paymentGateway.schema';
 
@@ -48,6 +49,9 @@ interface Charge {
   createdAt: number;
   respondedAt?: number;
   initiatedBy: AuthenticatedUser;
+  // Set while pawaPay is processing an approved mobile money payment.
+  processing?: boolean;
+  gateway?: 'SMART_PAY' | 'PAWAPAY';
 }
 
 const HOSPITAL = 'SMART MOBILE HOSPITAL';
@@ -79,7 +83,7 @@ function when(ts: number): string {
 function sweep() {
   const now = Date.now();
   for (const c of charges.values()) {
-    if (c.status === 'PENDING' && c.method !== 'INSURANCE' && now - c.createdAt > PROMPT_TIMEOUT_MS) {
+    if (c.status === 'PENDING' && !c.processing && c.method !== 'INSURANCE' && now - c.createdAt > PROMPT_TIMEOUT_MS) {
       c.status = 'FAILED';
       c.failureReason = 'The patient did not respond in time';
       c.respondedAt = now;
@@ -103,6 +107,8 @@ function publicView(c: Charge) {
     failureReason: c.failureReason,
     transactionId: c.transactionId,
     message: c.message,
+    gateway: c.gateway ?? 'SMART_PAY',
+    processing: Boolean(c.processing),
     createdAt: new Date(c.createdAt).toISOString(),
   };
 }
@@ -117,7 +123,7 @@ function promptView(c: Charge) {
     accountLast4: c.accountLast4,
     merchant: HOSPITAL,
     patientName: c.patientName,
-    status: c.status,
+    status: c.processing ? 'PROCESSING' : c.status,
     failureReason: c.failureReason,
     transactionId: c.transactionId,
     message: c.message,
@@ -125,8 +131,9 @@ function promptView(c: Charge) {
   };
 }
 
-async function settle(c: Charge, outcome: { approve: boolean; reason?: string }) {
+async function settle(c: Charge, outcome: { approve: boolean; reason?: string }, gatewayTxnId?: string) {
   if (c.status !== 'PENDING') return; // a double tap can never pay twice
+  c.processing = false;
   c.respondedAt = Date.now();
   if (!outcome.approve) {
     c.status = 'FAILED';
@@ -134,15 +141,17 @@ async function settle(c: Charge, outcome: { approve: boolean; reason?: string })
     c.message =
       c.method === 'INSURANCE'
         ? `${c.insurer}: claim for ${kwacha(c.amount)} was declined.`
-        : `Payment of ${kwacha(c.amount)} to ${HOSPITAL} was cancelled.`;
+        : outcome.reason
+          ? `Payment of ${kwacha(c.amount)} to ${HOSPITAL} failed: ${outcome.reason}`
+          : `Payment of ${kwacha(c.amount)} to ${HOSPITAL} was cancelled.`;
     return;
   }
 
   const prefix = c.method === 'MOBILE_MONEY' ? (c.network === 'AIRTEL_MONEY' ? 'AM' : 'MP') : c.method === 'CARD' ? 'BK' : 'IN';
-  const id = txnId(prefix);
+  const id = gatewayTxnId ?? txnId(prefix);
   const reference =
     c.method === 'MOBILE_MONEY'
-      ? `${NETWORK_LABEL[c.network!]} · ${id}`
+      ? `${NETWORK_LABEL[c.network!]} · ${c.gateway === 'PAWAPAY' ? 'pawaPay ' : ''}${id}`
       : c.method === 'CARD'
         ? `Bank ****${c.accountLast4} · ${id}`
         : `${c.insurer} · member ${c.memberId} · approval ${id}`;
@@ -240,8 +249,65 @@ export async function respondToPrompt(id: string, input: RespondInput) {
   sweep();
   const c = charges.get(id);
   if (!c || c.phone !== phoneKey(input.phone)) throw new NotFoundError('Payment request not found or expired');
-  if (c.status !== 'PENDING') return promptView(c);
+  if (c.status !== 'PENDING' || c.processing) return promptView(c);
   if (input.approve && !input.pin) throw new BadRequestError('Enter your 4-digit PIN');
+
+  if (input.approve && c.method === 'MOBILE_MONEY' && pawapayEnabled()) {
+    await sendToPawapay(c);
+    return promptView(c);
+  }
+
   await settle(c, { approve: input.approve });
   return promptView(c);
+}
+
+/**
+ * The patient approved: hand the payment to pawaPay and follow it until
+ * pawaPay says COMPLETED or FAILED (checked every 3 s for up to 2 min).
+ */
+async function sendToPawapay(c: Charge) {
+  c.gateway = 'PAWAPAY';
+  c.processing = true;
+  c.message = `Processing your payment of ${kwacha(c.amount)} with ${NETWORK_LABEL[c.network!]}…`;
+  try {
+    const started = await initiateDeposit({
+      depositId: c.id,
+      amount: c.amount,
+      phone9: c.phone!,
+      network: c.network!,
+      reference: `INV-${c.invoiceId.slice(0, 8)}`,
+    });
+    if (started.status !== 'ACCEPTED' && started.status !== 'DUPLICATE_IGNORED') {
+      await settle(c, { approve: false, reason: started.failureMessage ?? 'The mobile money network rejected the payment' });
+      return;
+    }
+  } catch (err) {
+    logger.warn({ err, chargeId: c.id }, '[smart-pay] pawaPay deposit could not be started');
+    await settle(c, { approve: false, reason: 'Could not reach the payment gateway. Please try again.' });
+    return;
+  }
+
+  const deadline = Date.now() + 2 * 60 * 1000;
+  const follow = async () => {
+    if (c.status !== 'PENDING') return;
+    try {
+      const result = await checkDeposit(c.id);
+      if (result.status === 'COMPLETED') {
+        await settle(c, { approve: true }, result.providerTransactionId || c.id.slice(0, 8).toUpperCase());
+        return;
+      }
+      if (result.status === 'FAILED') {
+        await settle(c, { approve: false, reason: result.failureMessage ?? 'The payment was not completed' });
+        return;
+      }
+    } catch (err) {
+      logger.warn({ err, chargeId: c.id }, '[smart-pay] pawaPay status check failed');
+    }
+    if (Date.now() > deadline) {
+      await settle(c, { approve: false, reason: 'The mobile money network did not confirm the payment in time' });
+      return;
+    }
+    setTimeout(() => void follow(), 3000);
+  };
+  setTimeout(() => void follow(), 3000);
 }
