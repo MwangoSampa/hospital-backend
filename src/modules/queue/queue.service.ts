@@ -11,6 +11,8 @@ import {
 } from '../../db/schema';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { recordAuditLog } from '../auditLogs/auditLogs.service';
+import { notifyRoles } from '../notifications/notifications.service';
+import { logger } from '../../config/logger';
 import type { AuthenticatedUser, UserRole } from '../auth/auth.types';
 import { priorityRank } from '../triage/triagePriority';
 import type { AddToQueueInput, QueueStatus } from './queue.schema';
@@ -203,6 +205,12 @@ export async function addToQueue(actor: AuthenticatedUser, input: AddToQueueInpu
   const entry = toQueueEntry(row);
 
   await recordAuditLog({ actor, action: 'CREATE', entityType: 'QUEUE_ENTRY', entityId: id });
+  const name = `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim() || 'A patient';
+  await notifyRoles(['DOCTOR'], {
+    type: 'WORKFLOW_UPDATE',
+    title: entry.priority === 'URGENT' ? 'URGENT patient waiting' : 'New patient waiting',
+    message: `${name} joined the queue as #${entry.queueNumber} (priority ${entry.priority}).`,
+  }).catch((err) => logger.warn({ err }, '[queue] Could not notify doctors'));
 
   return entry;
 }
@@ -235,6 +243,20 @@ export async function updateQueueStatus(actor: AuthenticatedUser, id: string, st
 
   await db.update(patientQueue).set(update).where(eq(patientQueue.id, id));
   await recordAuditLog({ actor, action: 'UPDATE', entityType: 'QUEUE_ENTRY', entityId: id, metadata: { from: row.status, to: status } });
+
+  // Keep the front desk in the loop as the visit moves along.
+  const name = `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim() || 'A patient';
+  const deskMessage =
+    status === 'IN_CONSULTATION'
+      ? { title: 'Patient with the doctor', message: `${name} (#${row.queueNumber}) is now in consultation.` }
+      : status === 'COMPLETED'
+        ? { title: 'Visit completed', message: `${name} (#${row.queueNumber}) has finished with the doctor and can go to billing.` }
+        : null;
+  if (deskMessage) {
+    await notifyRoles(['RECEPTIONIST'], { type: 'WORKFLOW_UPDATE', ...deskMessage }, actor.id).catch((err) =>
+      logger.warn({ err }, '[queue] Could not notify reception'),
+    );
+  }
 
   return toQueueEntry(await getQueueEntryRow(id));
 }
