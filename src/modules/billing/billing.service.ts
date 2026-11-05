@@ -103,8 +103,15 @@ export async function listInvoices(
 
   const [rows, [{ count }]] = await Promise.all([
     db
-      .select()
+      .select({
+        invoice: invoices,
+        patientFirstName: users.firstName,
+        patientLastName: users.lastName,
+        patientPhone: users.phone,
+      })
       .from(invoices)
+      .leftJoin(patientProfiles, eq(invoices.patientId, patientProfiles.id))
+      .leftJoin(users, eq(patientProfiles.userId, users.id))
       .where(whereClause)
       .orderBy(desc(invoices.createdAt))
       .limit(pagination.limit)
@@ -112,7 +119,11 @@ export async function listInvoices(
     db.select({ count: sql<number>`count(*)` }).from(invoices).where(whereClause),
   ]);
 
-  return { data: rows, meta: buildMeta(pagination, count) };
+  const data = rows.map((r) => ({
+    ...r.invoice,
+    patient: { firstName: r.patientFirstName, lastName: r.patientLastName, phone: r.patientPhone },
+  }));
+  return { data, meta: buildMeta(pagination, count) };
 }
 
 /**
