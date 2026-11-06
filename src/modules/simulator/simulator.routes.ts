@@ -71,10 +71,10 @@ const PAGE = `<!doctype html>
   </div>
   <main>
     <section id="setup" class="card">
-      <h2>Which phone is this?</h2>
-      <p class="muted">Type the patient's phone number, the same one reception enters at the hospital when sending a payment.</p>
+      <h2>Enter your phone number</h2>
+      <p class="muted">Put in your number to receive payment requests.</p>
       <input id="phoneInput" type="tel" inputmode="tel" placeholder="e.g. 0971234567" autocomplete="off">
-      <button id="useNumber" class="primary">Use this number</button>
+      <button id="useNumber" class="primary">Continue</button>
       <p id="setupError" class="error"></p>
     </section>
 
