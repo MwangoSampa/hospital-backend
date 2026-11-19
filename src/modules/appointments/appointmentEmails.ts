@@ -13,6 +13,7 @@ import { randomUUID } from 'crypto';
 import { db } from '../../db/client';
 import { notifications, notificationDeliveries } from '../../db/schema';
 import type { notificationTypeValues } from '../../db/schema/enums';
+import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import { looksLikeEmail, sendEmail } from '../../lib/email';
 
@@ -136,12 +137,30 @@ async function emailPatient(
   const greeting = `Dear ${name},`;
 
   const text = [greeting, '', ...lines, '', 'Kind regards,', HOSPITAL_NAME].join('\n');
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937;max-width:520px">
-  <h2 style="color:#2563eb;margin:0 0 16px">${esc(HOSPITAL_NAME)}</h2>
-  <p>${esc(greeting)}</p>
-  ${lines.map((l) => `<p>${esc(l)}</p>`).join('\n  ')}
-  <p style="margin-top:24px">Kind regards,<br>${esc(HOSPITAL_NAME)}</p>
-  <p style="font-size:12px;color:#6b7280">This is an automatic message. Please do not reply.</p>
+  // Render sets RENDER_EXTERNAL_URL to this server's public address.
+  const publicUrl = process.env.RENDER_EXTERNAL_URL || env.APP_BASE_URL;
+  const logoUrl = publicUrl ? `${publicUrl.replace(/\/$/, '')}/public/email/logo.png` : null;
+  const html = `<div style="margin:0;padding:16px 0;background:#f5f7fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,sans-serif;color:#1f2937">
+  <tr>
+    <td style="background:#2563eb;padding:20px 24px">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+        ${logoUrl ? `<td style="padding-right:14px"><img src="${logoUrl}" width="56" height="56" alt="Smart Hospital logo" style="display:block;border:0;border-radius:28px"></td>` : ''}
+        <td style="color:#ffffff;font-size:22px;font-weight:bold">${esc(HOSPITAL_NAME)}<div style="font-size:13px;font-weight:normal;color:#dbeafe;margin-top:2px">${esc(title)}</div></td>
+      </tr></table>
+    </td>
+  </tr>
+  <tr>
+    <td style="padding:24px;font-size:15px;line-height:1.5">
+      <p style="margin:0 0 12px">${esc(greeting)}</p>
+      ${lines.map((l) => `<p style="margin:0 0 12px">${esc(l)}</p>`).join('\n      ')}
+      <p style="margin:20px 0 0">Kind regards,<br>${esc(HOSPITAL_NAME)}</p>
+    </td>
+  </tr>
+  <tr>
+    <td style="padding:12px 24px;background:#f9fafb;font-size:12px;color:#6b7280">This is an automatic message. Please do not reply.</td>
+  </tr>
+</table>
 </div>`;
 
   const result = await sendEmail({ to: appointment.patientEmail, toName: name, subject, html, text });

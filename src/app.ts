@@ -1,3 +1,4 @@
+import path from 'path';
 import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -95,6 +96,16 @@ export function createApp(): Express {
   app.use('/api/v1', apiV1);
 
   // Public pages opened by scanning a health card or receipt QR code.
+  // Public images used in patient emails (e.g. /public/email/logo.png).
+  // Email apps load these from another site, so allow cross-origin use.
+  app.use(
+    '/public',
+    express.static(path.join(process.cwd(), 'public'), {
+      maxAge: '30d',
+      setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
+    }),
+  );
+
   app.use(verifyRoutes);
   app.use(simulatorRoutes); // Smart Pay phone simulator page (/simulator)
 
