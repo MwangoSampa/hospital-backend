@@ -96,7 +96,7 @@ export function createApp(): Express {
   app.use('/api/v1', apiV1);
 
   // Public pages opened by scanning a health card or receipt QR code.
-  // Public images used in patient emails (e.g. /public/email/logo.png).
+  // Public images used in patient emails (e.g. /public/email/hospital-logo.png).
   // Email apps load these from another site, so allow cross-origin use.
   app.use(
     '/public',

@@ -139,7 +139,7 @@ async function emailPatient(
   const text = [greeting, '', ...lines, '', 'Kind regards,', HOSPITAL_NAME].join('\n');
   // Render sets RENDER_EXTERNAL_URL to this server's public address.
   const publicUrl = process.env.RENDER_EXTERNAL_URL || env.APP_BASE_URL;
-  const logoUrl = publicUrl ? `${publicUrl.replace(/\/$/, '')}/public/email/logo.png` : null;
+  const logoUrl = publicUrl ? `${publicUrl.replace(/\/$/, '')}/public/email/hospital-logo.png` : null;
   const html = `<div style="margin:0;padding:16px 0;background:#f5f7fa">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,sans-serif;color:#1f2937">
   <tr>
