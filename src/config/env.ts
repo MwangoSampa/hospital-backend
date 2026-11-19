@@ -41,6 +41,13 @@ const envSchema = z.object({
   INITIAL_ADMIN_FIRST_NAME: z.string().default('System'),
   INITIAL_ADMIN_LAST_NAME: z.string().default('Admin'),
   INITIAL_ADMIN_PHONE: z.string().optional(),
+  // Appointment emails to patients (src/lib/email.ts), sent through Brevo's
+  // HTTP API because Render's free plan blocks the SMTP ports. Get the key
+  // at brevo.com > SMTP & API > API keys. EMAIL_FROM must be a sender
+  // address verified in Brevo. Leave BREVO_API_KEY unset to turn emails off.
+  BREVO_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().email().optional().or(z.literal('')),
+  EMAIL_FROM_NAME: z.string().default('Smart Hospital'),
 });
 
 const parsed = envSchema.safeParse(process.env);

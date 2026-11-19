@@ -51,3 +51,18 @@ export async function notifyAppointmentCancelled(
     });
   }
 }
+
+export async function notifyAppointmentRescheduled(
+  appointment: AppointmentForNotification,
+  movedByRole: UserRole,
+  previousScheduledAt: Date,
+): Promise<void> {
+  if (movedByRole === 'DOCTOR') return; // the doctor moved it, so they already know
+
+  await dispatchNotification({
+    userId: appointment.doctorUserId,
+    type: 'APPOINTMENT_REMINDER',
+    title: 'Appointment moved',
+    message: `The appointment with ${appointment.patientFirstName} ${appointment.patientLastName} was moved from ${formatDateTime(previousScheduledAt)} to ${formatDateTime(appointment.scheduledAt)}. Please confirm the new time.`,
+  });
+}

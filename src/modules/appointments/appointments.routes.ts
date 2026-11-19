@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
-import { bookAppointmentSchema, listAppointmentsQuerySchema, cancelAppointmentSchema } from './appointments.schema';
+import {
+  bookAppointmentSchema,
+  listAppointmentsQuerySchema,
+  cancelAppointmentSchema,
+  rescheduleAppointmentSchema,
+} from './appointments.schema';
 import * as appointmentsController from './appointments.controller';
 
 const router = Router();
@@ -15,6 +20,11 @@ router.patch(
   '/:id/cancel',
   validate({ body: cancelAppointmentSchema }),
   appointmentsController.cancelAppointment,
+);
+router.patch(
+  '/:id/reschedule',
+  validate({ body: rescheduleAppointmentSchema }),
+  appointmentsController.rescheduleAppointment,
 );
 router.patch('/:id/confirm', appointmentsController.confirmAppointment);
 router.patch('/:id/complete', appointmentsController.completeAppointment);

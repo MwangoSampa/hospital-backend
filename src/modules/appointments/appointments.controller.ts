@@ -36,6 +36,11 @@ export const cancelAppointment = asyncHandler(async (req: Request, res: Response
   res.status(200).json({ data: appointment });
 });
 
+export const rescheduleAppointment = asyncHandler(async (req: Request, res: Response) => {
+  const appointment = await appointmentsService.rescheduleAppointment(idParam(req), req.user!, req.body);
+  res.status(200).json({ data: appointment });
+});
+
 export const confirmAppointment = asyncHandler(async (req: Request, res: Response) => {
   const appointment = await appointmentsService.confirmAppointment(idParam(req), req.user!);
   res.status(200).json({ data: appointment });

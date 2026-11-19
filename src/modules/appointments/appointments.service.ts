@@ -4,11 +4,17 @@ import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/mysql-core';
 import { db } from '../../db/client';
 import { appointments, doctorAvailability, doctorProfiles, patientProfiles, users } from '../../db/schema';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/AppError';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/AppError';
 import { toOffset, buildMeta, type PaginationQuery } from '../../utils/pagination';
-import { notifyAppointmentBooked, notifyAppointmentCancelled } from './appointmentNotifications';
+import { notifyAppointmentBooked, notifyAppointmentCancelled, notifyAppointmentRescheduled } from './appointmentNotifications';
+import { emailPatientAboutAppointment } from './appointmentEmails';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import type { BookAppointmentInput, ListAppointmentsQuery, CancelAppointmentInput } from './appointments.schema';
+import type {
+  BookAppointmentInput,
+  ListAppointmentsQuery,
+  CancelAppointmentInput,
+  RescheduleAppointmentInput,
+} from './appointments.schema';
 
 // Statuses that count as "occupying" a time slot - a cancelled or no-show
 // appointment shouldn't block someone else from booking that same slot.
@@ -27,7 +33,7 @@ function assertCanAccess(
 
 async function getPatientProfile(id: string) {
   const [row] = await db
-    .select({ id: patientProfiles.id })
+    .select({ id: patientProfiles.id, userId: patientProfiles.userId })
     .from(patientProfiles)
     .where(eq(patientProfiles.id, id))
     .limit(1);
@@ -126,6 +132,7 @@ export async function getAppointmentRow(id: string) {
       doctorFirstName: doctorUser.firstName,
       doctorLastName: doctorUser.lastName,
       doctorEmail: doctorUser.email,
+      doctorSpecialty: doctorProfiles.specialty,
     })
     .from(appointments)
     .innerJoin(patientProfiles, eq(appointments.patientId, patientProfiles.id))
@@ -157,6 +164,10 @@ export async function bookAppointment(actor: AuthenticatedUser, input: BookAppoi
   await assertWithinAvailability(doctor.id, scheduledAt);
   await assertSlotIsBookable(doctor.id, scheduledAt, input.durationMinutes);
 
+  if (input.patientEmail) {
+    await savePatientEmail(patient.userId, input.patientEmail);
+  }
+
   const appointmentId = randomUUID();
   await db.insert(appointments).values({
     id: appointmentId,
@@ -170,7 +181,20 @@ export async function bookAppointment(actor: AuthenticatedUser, input: BookAppoi
 
   const appointment = await getAppointmentRow(appointmentId);
   await notifyAppointmentBooked(appointment);
+  void emailPatientAboutAppointment('BOOKED', appointment);
   return appointment;
+}
+
+// Saves the email reception typed on the booking screen to the patient's
+// record, so later emails (confirmed, moved, cancelled) go there too.
+async function savePatientEmail(patientUserId: string, email: string): Promise<void> {
+  const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  if (owner && owner.id !== patientUserId) {
+    throw new ConflictError('This email already belongs to another patient or staff member', 'EMAIL_TAKEN');
+  }
+  if (!owner) {
+    await db.update(users).set({ email }).where(eq(users.id, patientUserId));
+  }
 }
 
 export async function getAppointment(id: string, actor: AuthenticatedUser) {
@@ -264,6 +288,41 @@ export async function cancelAppointment(id: string, actor: AuthenticatedUser, in
 
   const updated = await getAppointmentRow(id);
   await notifyAppointmentCancelled(updated, actor.role, input.reason);
+  void emailPatientAboutAppointment('CANCELLED', updated, { reason: input.reason });
+  return updated;
+}
+
+// Moves an appointment to a new time with the same doctor. When the doctor
+// moves it, the new time counts as confirmed; when reception or an admin
+// moves it, the doctor has to confirm the new time again.
+export async function rescheduleAppointment(id: string, actor: AuthenticatedUser, input: RescheduleAppointmentInput) {
+  const appointment = await getAppointmentRow(id);
+  assertCanAccess(appointment, actor);
+
+  if (appointment.status !== 'SCHEDULED' && appointment.status !== 'CONFIRMED') {
+    throw new BadRequestError('Only a scheduled or confirmed appointment can be moved', 'INVALID_STATUS');
+  }
+
+  const scheduledAt = new Date(input.scheduledAt);
+  if (scheduledAt.getTime() <= Date.now()) {
+    throw new BadRequestError('Appointments must be moved to a future time', 'PAST_DATE');
+  }
+  if (scheduledAt.getTime() === appointment.scheduledAt.getTime()) {
+    throw new BadRequestError('Choose a different time from the current one', 'SAME_TIME');
+  }
+
+  await assertWithinAvailability(appointment.doctorId, scheduledAt);
+  await assertSlotIsBookable(appointment.doctorId, scheduledAt, appointment.durationMinutes, id);
+
+  const status = actor.role === 'DOCTOR' ? 'CONFIRMED' : 'SCHEDULED';
+  await db.update(appointments).set({ scheduledAt, status }).where(eq(appointments.id, id));
+
+  const updated = await getAppointmentRow(id);
+  await notifyAppointmentRescheduled(updated, actor.role, appointment.scheduledAt);
+  void emailPatientAboutAppointment('RESCHEDULED', updated, {
+    previousScheduledAt: appointment.scheduledAt,
+    reason: input.reason,
+  });
   return updated;
 }
 
@@ -276,7 +335,9 @@ export async function confirmAppointment(id: string, actor: AuthenticatedUser) {
   }
 
   await db.update(appointments).set({ status: 'CONFIRMED' }).where(eq(appointments.id, id));
-  return getAppointmentRow(id);
+  const updated = await getAppointmentRow(id);
+  void emailPatientAboutAppointment('CONFIRMED', updated);
+  return updated;
 }
 
 export async function completeAppointment(id: string, actor: AuthenticatedUser) {
